@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devicelab-dev/maestro-runner/pkg/core"
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
 )
 
@@ -496,5 +497,62 @@ func TestFlattenArgumentsLikeMaestro(t *testing.T) {
 	want := []string{"-cartColor", "Orange", "autoclear-ui-test", "true", "-cartValue", "3", "-isOnboarding", "true"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// all: allow and all: deny name each service next to `all`: the iOS 27
+// simulator keeps `all` as one row it never reads, so the app still prompts.
+func TestAllPermissionNamesEachService(t *testing.T) {
+	d, _, sl := newTestDriver(t, nil)
+	d.SetAppID("com.x")
+	if res := d.Execute(&flow.SetPermissionsStep{Permissions: map[string]string{"all": "allow", "camera": "deny"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	for _, service := range append([]string{"all"}, core.IOSAllPrivacyServices("grant")...) {
+		if !sl.has("privacy SIM-1 grant " + service + " com.x") {
+			t.Fatalf("grant %s missing: %v", service, sl.calls)
+		}
+	}
+	if sl.has("privacy SIM-1 grant photos-add") {
+		t.Fatalf("a grant leaves photos-add alone: %v", sl.calls)
+	}
+	// The named permission comes after every call of all, so it wins.
+	if last := sl.calls[len(sl.calls)-1]; last != "privacy SIM-1 revoke camera com.x" {
+		t.Fatalf("last call = %s", last)
+	}
+
+	sl.calls = nil
+	if res := d.Execute(&flow.SetPermissionsStep{Permissions: map[string]string{"all": "deny"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	for _, service := range []string{"all", "photos", "photos-add", "location-always"} {
+		if !sl.has("privacy SIM-1 revoke " + service + " com.x") {
+			t.Fatalf("revoke %s missing: %v", service, sl.calls)
+		}
+	}
+
+	// all: unset stays one reset.
+	sl.calls = nil
+	if res := d.Execute(&flow.SetPermissionsStep{Permissions: map[string]string{"all": "unset"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	if strings.Join(sl.calls, "|") != "privacy SIM-1 reset all com.x" {
+		t.Fatalf("calls = %v", sl.calls)
+	}
+}
+
+// A service this runtime's simctl refuses does not fail all; all fails only
+// when no call went through.
+func TestAllPermissionSkipsRefusedServices(t *testing.T) {
+	d, _, sl := newTestDriver(t, nil)
+	d.SetAppID("com.x")
+	sl.fail["privacy SIM-1 grant camera"] = errBoom
+	sl.fail["privacy SIM-1 grant all"] = errBoom
+	if res := d.Execute(&flow.SetPermissionsStep{Permissions: map[string]string{"all": "allow"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	sl.fail["privacy"] = errBoom
+	if res := d.Execute(&flow.SetPermissionsStep{Permissions: map[string]string{"all": "allow"}}); res.Success {
+		t.Fatal("all should fail when every call fails")
 	}
 }

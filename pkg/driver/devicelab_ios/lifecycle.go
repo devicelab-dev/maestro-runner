@@ -447,6 +447,14 @@ func (d *Driver) applyPermissions(bid string, perms map[string]string) (applied 
 				logger.Warn("permissions: ignoring unsupported value %q for permission %q", value, name)
 				continue
 			}
+			if resolved == "all" && action != "reset" {
+				n, err := d.applyAllPermission(bid, action)
+				applied += n
+				if err != nil {
+					failures = append(failures, fmt.Sprintf("all: %v", err))
+				}
+				continue
+			}
 			if _, err := d.runSimctl("privacy", d.udid, action, resolved, bid); err != nil {
 				failures = append(failures, fmt.Sprintf("%s: %v", resolved, err))
 				continue
@@ -455,6 +463,37 @@ func (d *Driver) applyPermissions(bid string, perms map[string]string) (applied 
 		}
 	}
 	return applied, failures
+}
+
+// applyAllPermission grants or revokes `all`: the `all` service, and each
+// service by name (core.IOSAllPrivacyServices), which is what takes on the
+// iOS 27 simulator. The calls run together, since a launch waits for them. A
+// service this runtime's simctl refuses is skipped; the error is the last one
+// when no call went through.
+func (d *Driver) applyAllPermission(bid, action string) (applied int, err error) {
+	services := append([]string{"all"}, core.IOSAllPrivacyServices(action)...)
+	errs := make([]error, len(services))
+	var wg sync.WaitGroup
+	for i, service := range services {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = d.runSimctl("privacy", d.udid, action, service, bid)
+		}()
+	}
+	wg.Wait()
+	for i, e := range errs {
+		if e != nil {
+			logger.Debug("permissions: %s %s skipped: %v", action, services[i], e)
+			err = e
+			continue
+		}
+		applied++
+	}
+	if applied > 0 {
+		return applied, nil
+	}
+	return 0, err
 }
 
 func (d *Driver) setPermissions(s *flow.SetPermissionsStep) *core.CommandResult {
