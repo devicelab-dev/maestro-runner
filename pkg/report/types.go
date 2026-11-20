@@ -266,7 +266,11 @@ type Error struct {
 
 // FlowArtifacts contains flow-level artifact paths.
 type FlowArtifacts struct {
-	Video           string           `json:"video,omitempty"`
+	Video string `json:"video,omitempty"`
+	// VideoStartTime is when the recording started, so a step's start time
+	// can be placed on the video. Within about a second: a recorder takes a
+	// moment to produce its first frame.
+	VideoStartTime  *time.Time       `json:"videoStartTime,omitempty"`
 	VideoTimestamps []VideoTimestamp `json:"videoTimestamps,omitempty"`
 	DeviceLog       string           `json:"deviceLog,omitempty"`
 	AppLog          string           `json:"appLog,omitempty"`

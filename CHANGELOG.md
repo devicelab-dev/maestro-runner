@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       - onboarding
   ```
 
+**HTML report: the steps follow the screen recording ([#237](https://github.com/devicelab-dev/maestro-runner/issues/237)).** With `--record` (or `--video`), opening a flow's recording puts it beside the steps: the step the video is at is marked as it plays, and each step has its time on the video; a click on it plays the recording from that step. Steps inside `runFlow`, `repeat` and `retry` are included. `report.json` gains `artifacts.videoStartTime` in each flow's file; the times are within about a second, as a recorder takes a moment to produce its first frame. A report made by an older version shows the recording as before.
+
 **JUnit carries each flow's tags** as `<property name="tags" value="smoke, auth"/>`, as Maestro writes them. `report.json` is unchanged.
 
 ### Fixed

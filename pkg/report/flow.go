@@ -439,6 +439,12 @@ func (w *FlowWriter) SetVideo() {
 	w.flush()
 }
 
+// SetVideoStart records when the screen recording started.
+func (w *FlowWriter) SetVideoStart(start time.Time) {
+	w.flow.Artifacts.VideoStartTime = &start
+	w.flush()
+}
+
 // SaveDeviceLog saves device log and returns the relative path.
 func (w *FlowWriter) SaveDeviceLog(data []byte) (string, error) {
 	filename := "device.log"
