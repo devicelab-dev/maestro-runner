@@ -186,6 +186,7 @@ func (fr *FlowRunner) Run() FlowResult {
 			if err := recorder.StartScreenRecording(); err != nil {
 				logger.Warn("--record: %v — continuing without recording", err)
 			} else {
+				recordingStart := time.Now()
 				defer func() {
 					target := fr.flowWriter.RecordingTarget()
 					if err := recorder.StopScreenRecording(target); err != nil {
@@ -201,6 +202,7 @@ func (fr *FlowRunner) Run() FlowResult {
 						}
 						return
 					}
+					fr.flowWriter.SetVideoStart(recordingStart)
 					fr.flowWriter.SetVideo()
 				}()
 			}

@@ -1061,6 +1061,16 @@ const htmlTemplate = `<!DOCTYPE html>
         .flow-video { margin-bottom: 12px; }
         .flow-video summary { cursor: pointer; font-size: 13px; color: var(--text-secondary, #666); user-select: none; }
         .flow-video video { display: block; margin-top: 8px; max-width: 100%; max-height: 480px; border-radius: 6px; }
+        /* Recording open: the video stays beside the steps while they scroll. */
+        @media (min-width: 1000px) {
+            .flow-body.video-open { display: grid; grid-template-columns: minmax(220px, 34%) 1fr; gap: 16px; align-items: start; }
+            .flow-body.video-open #flow-video { position: sticky; top: 0; }
+            .flow-body.video-open .flow-video video { max-height: calc(100vh - 220px); }
+        }
+        .command-seek { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; padding: 1px 6px; border: 1px solid var(--border-color); border-radius: 10px; cursor: pointer; white-space: nowrap; }
+        .command-seek:hover { color: var(--accent); border-color: var(--accent); }
+        .flow-body:not(.video-open) .command-seek { display: none; }
+        .command-item.playing > .command-summary { box-shadow: inset 3px 0 0 var(--accent); background: rgba(6, 182, 212, 0.08); }
 
         .console-header {
             display: flex;
@@ -1274,8 +1284,10 @@ const htmlTemplate = `<!DOCTYPE html>
                     <div class="detail-title" id="detail-title"></div>
                 </div>
                 <div class="detail-info" id="detail-info"></div>
-                <div id="flow-video"></div>
-                <div class="command-list" id="command-list"></div>
+                <div class="flow-body" id="flow-body">
+                    <div id="flow-video"></div>
+                    <div class="command-list" id="command-list"></div>
+                </div>
                 <div class="console-logs" id="console-logs"></div>
             </div>
         </div>
@@ -1724,9 +1736,15 @@ const htmlTemplate = `<!DOCTYPE html>
 
             // Screen recording (--record) — collapsed by default, above the steps
             const videoEl = document.getElementById('flow-video');
+            document.getElementById('flow-body').classList.remove('video-open');
+            videoStartMs = null;
             if (flow.artifacts && flow.artifacts.video) {
-                videoEl.innerHTML = '<details class="flow-video"><summary>Screen recording</summary>' +
-                    '<video controls preload="metadata" src="' + encodeURI(flow.artifacts.video) + '"></video></details>';
+                videoEl.innerHTML = '<details class="flow-video" ontoggle="onVideoToggle(this)"><summary>Screen recording</summary>' +
+                    '<video id="flow-video-player" controls preload="metadata" ontimeupdate="highlightPlayingStep(this.currentTime)" src="' + encodeURI(flow.artifacts.video) + '"></video></details>';
+                // With the recording's start time, each step gets its place
+                // on the video (set before the steps are rendered below).
+                const started = Date.parse(flow.artifacts.videoStartTime || '');
+                if (!isNaN(started)) videoStartMs = started;
             } else {
                 videoEl.innerHTML = '';
             }
@@ -1769,6 +1787,56 @@ const htmlTemplate = `<!DOCTYPE html>
             if (arrow) arrow.textContent = open ? '▼' : '▶';
         }
 
+        // Start of the shown flow's recording (ms since epoch), or null.
+        let videoStartMs = null;
+
+        // Seconds into the recording at which a step started, or null.
+        function videoOffset(cmd) {
+            if (videoStartMs === null || !cmd.startTime) return null;
+            const t = Date.parse(cmd.startTime);
+            if (isNaN(t)) return null;
+            return Math.max(0, (t - videoStartMs) / 1000);
+        }
+
+        function formatVideoTime(seconds) {
+            const s = Math.floor(seconds);
+            return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+        }
+
+        function onVideoToggle(details) {
+            document.getElementById('flow-body').classList.toggle('video-open', details.open && videoStartMs !== null);
+        }
+
+        // A click on a step's time plays the recording from that step.
+        function seekVideo(event, seconds) {
+            event.stopPropagation();
+            const player = document.getElementById('flow-video-player');
+            if (!player) return;
+            player.currentTime = seconds;
+            highlightPlayingStep(seconds);
+            const playing = player.play();
+            if (playing && playing.catch) playing.catch(function() {});
+        }
+
+        // Marks the step the recording is at, and the steps it is inside.
+        function highlightPlayingStep(seconds) {
+            const items = document.querySelectorAll('#command-list .command-item[data-vt]');
+            let current = null;
+            items.forEach(function(item) {
+                item.classList.remove('playing');
+                if (parseFloat(item.dataset.vt) <= seconds + 0.05) current = item;
+            });
+            const player = document.getElementById('flow-video-player');
+            const following = player && !player.paused;
+            let shown = null;
+            while (current) {
+                current.classList.add('playing');
+                if (current.offsetParent !== null && !shown) shown = current;
+                current = current.parentElement ? current.parentElement.closest('.command-item') : null;
+            }
+            if (following && shown) shown.scrollIntoView({ block: 'nearest' });
+        }
+
         function renderCommands(commands, flowIndex, depth) {
             let html = '';
             commands.forEach((cmd, i) => {
@@ -1786,7 +1854,10 @@ const htmlTemplate = `<!DOCTYPE html>
             const hasDetails = cmd.yaml || cmd.error || cmd.message || hasScreenshots || hasLogs;
             const isExpandable = hasDetails || hasSubCommands;
 
-            let html = '<div class="command-item ' + status + (hasSubCommands ? ' has-subcommands' : '') + '" id="flow-' + flowIndex + '-cmd-' + index + '-d' + depth + '" onclick="toggleCommand(this, event)">';
+            const vt = videoOffset(cmd);
+
+            let html = '<div class="command-item ' + status + (hasSubCommands ? ' has-subcommands' : '') + '" id="flow-' + flowIndex + '-cmd-' + index + '-d' + depth + '"' +
+                (vt !== null ? ' data-vt="' + vt.toFixed(2) + '"' : '') + ' onclick="toggleCommand(this, event)">';
 
             // Summary line (always visible)
             html += '<div class="command-summary">' +
@@ -1794,6 +1865,9 @@ const htmlTemplate = `<!DOCTYPE html>
                 '<span class="command-type">' + escapeHtml(cmd.type) + '</span>' +
                 '<span class="command-value">' + escapeHtml(keyValue) + '</span>' +
                 '<span class="command-duration">' + formatDuration(cmd.duration) + '</span>';
+            if (vt !== null) {
+                html += '<span class="command-seek" title="Play the recording from this step" onclick="seekVideo(event, ' + vt.toFixed(2) + ')">▶ ' + formatVideoTime(vt) + '</span>';
+            }
             if (hasScreenshots) {
                 html += '<span class="command-screenshot-icon" title="Screenshot available"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>';
             }
