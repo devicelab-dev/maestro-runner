@@ -100,4 +100,30 @@ func IOSPrivacyServices(shortcut string) []string {
 	}
 }
 
+// IOSAllPrivacyServices lists the simctl privacy services a grant or revoke of
+// `all` changes one by one, next to the `all` call itself. The iOS 27
+// simulator records `simctl privacy grant all` as a single row it never reads,
+// so the app still prompts, and a revoke of `all` leaves each service's grant
+// in place; naming each service is what takes there. Location is the widest
+// kind (always), as `all` gave. A revoke also takes limited photo access
+// (photos-add), which revoking photos leaves in place.
+func IOSAllPrivacyServices(action string) []string {
+	services := []string{
+		"location-always",
+		"calendar",
+		"camera",
+		"contacts",
+		"media-library",
+		"microphone",
+		"motion",
+		"photos",
+		"reminders",
+		"siri",
+	}
+	if action == "revoke" {
+		services = append(services, "photos-add")
+	}
+	return services
+}
+
 // hasAllValue checks if all permission values match the given value.
