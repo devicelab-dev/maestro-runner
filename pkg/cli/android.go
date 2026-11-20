@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -346,13 +347,30 @@ func noAndroidDevicesMessage(busy, notReady int) string {
 	}
 }
 
+// adbQueryTimeout bounds the adb calls made before a device is picked. A
+// stuck adb server would otherwise hang the run before it starts.
+var adbQueryTimeout = 30 * time.Second
+
+// adbQuery runs a short adb command and returns its stdout, killing adb if
+// it runs past adbQueryTimeout.
+func adbQuery(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), adbQueryTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "adb", args...)
+	cmd.WaitDelay = time.Second // don't wait on a child that kept the pipe
+	out, err := cmd.Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		return out, fmt.Errorf("adb %s timed out after %s", strings.Join(args, " "), adbQueryTimeout)
+	}
+	return out, err
+}
+
 // autoDetectAndroidDevices finds up to N available Android devices that are not in use.
 // Skips devices whose UIAutomator2 socket is already bound by another maestro-runner instance.
 // Returns available devices (may be fewer than count) and an error only if zero found.
 func autoDetectAndroidDevices(count int) ([]string, error) {
 	// Use adb devices to list all connected devices
-	cmd := exec.Command("adb", "devices")
-	out, err := cmd.Output()
+	out, err := adbQuery("devices")
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Android devices: %w", err)
 	}
