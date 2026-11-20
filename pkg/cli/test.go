@@ -2557,8 +2557,7 @@ func checkDeviceAvailable(deviceID, platform string) error {
 		}
 
 		// Also verify device is connected via adb
-		cmd := exec.Command("adb", "-s", deviceID, "get-state")
-		output, err := cmd.Output()
+		output, err := adbQuery("-s", deviceID, "get-state")
 		if err != nil {
 			return fmt.Errorf("device not found or not connected")
 		}
