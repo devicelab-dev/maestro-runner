@@ -224,6 +224,7 @@ func (r *Runner) executeFlows(ctx context.Context, flows []flow.Flow, flowDetail
 	results := make([]FlowResult, len(flows))
 
 	totalFlows := len(flows)
+	gate := newSequenceGate()
 	if r.config.Parallelism <= 0 {
 		// Sequential execution
 		for i := range flows {
@@ -237,7 +238,12 @@ func (r *Runner) executeFlows(ctx context.Context, flows []flow.Flow, flowDetail
 				}
 				continue
 			}
+			if skipped, ok := gate.skip(&flows[i], &flowDetails[i], indexWriter); ok {
+				results[i] = skipped
+				continue
+			}
 			results[i] = r.executeFlow(ctx, flows[i], &flowDetails[i], indexWriter, i, totalFlows)
+			gate.record(&flows[i], results[i])
 		}
 	} else {
 		// Parallel execution with semaphore
@@ -392,6 +398,7 @@ func expandSuites(flows []flow.Flow) []flow.Flow {
 			if err != nil {
 				// If we can't parse, create a placeholder that will fail
 				expanded = append(expanded, flow.Flow{
+					Sequence:   f.Sequence,
 					SourcePath: tcPath,
 					Config: flow.Config{
 						Name: tc.File,
@@ -430,6 +437,7 @@ func expandSuites(flows []flow.Flow) []flow.Flow {
 				}
 			}
 
+			tcFlow.Sequence = f.Sequence
 			expanded = append(expanded, *tcFlow)
 		}
 	}

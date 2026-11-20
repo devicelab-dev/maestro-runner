@@ -28,10 +28,30 @@ type Config struct {
 	// Driver settings
 	WaitForIdleTimeout int `yaml:"waitForIdleTimeout"` // Wait for device idle in ms (0 = disabled, default 200)
 
+	// ExecutionOrder is Maestro's `executionOrder:`: flows to run first, in
+	// the order listed.
+	ExecutionOrder ExecutionOrder `yaml:"executionOrder"`
+
 	// Per-platform options, Maestro's `platform:` map
 	// (platform: {android: {disableAnimations: true}}). `platform: android`
 	// still sets Platform above.
 	PlatformSettings PlatformSettings `yaml:"-"`
+}
+
+// ExecutionOrder names the flows that run first, in order, before the rest.
+type ExecutionOrder struct {
+	// ContinueOnFailure false stops the ordered flows at the first one that
+	// fails; the flows outside the list still run. Maestro's default is true.
+	ContinueOnFailure *bool `yaml:"continueOnFailure"`
+	// FlowsOrder lists flows by their `name:`, or by file name without the
+	// extension when a flow has none.
+	FlowsOrder []string `yaml:"flowsOrder"`
+}
+
+// StopsOnFailure reports whether a failed ordered flow stops the ones listed
+// after it.
+func (e ExecutionOrder) StopsOnFailure() bool {
+	return e.ContinueOnFailure != nil && !*e.ContinueOnFailure
 }
 
 // PlatformSettings holds Maestro's per-platform workspace options.
