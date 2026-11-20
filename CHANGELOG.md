@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **A `timeout` or a scroll `speed` may be a `${...}` expression, as in Maestro ([#279](https://github.com/devicelab-dev/maestro-runner/pull/279)).** `extendedWaitUntil`, `waitForAnimationToEnd` and `scrollUntilVisible` failed validation with one. A value that is not a number fails the step and names what it resolved to.
 
+**`config.yaml`'s `executionOrder` is applied, as in Maestro.** The flows under `flowsOrder` run first, in the order listed, then the rest. A flow is listed by its `name:`, or by its file name without the extension. With `continueOnFailure: false`, the flows listed after one that failed are not run and are reported skipped, with the reason; flows outside the list still run. A listed name that matches no flow prints a warning. With `--parallel` the listed flows are handed out first, so the order is the order they start in. The key was ignored before.
+  ```yaml
+  executionOrder:
+    continueOnFailure: false
+    flowsOrder:
+      - Sign in
+      - onboarding
+  ```
+
 **JUnit carries each flow's tags** as `<property name="tags" value="smoke, auth"/>`, as Maestro writes them. `report.json` is unchanged.
 
 ### Fixed
@@ -31,7 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **`appId: ${X}` can use an `X` from the flow's own `env:`.** The appId was expanded before the flow's `env:` was applied, so it read "undefined"; only `-e` worked.
 
-**Android: adb calls time out instead of hanging the run.** A call to adb that never answered (a device dropping off USB, a stuck `adbd`) hung the whole run. Calls now stop after 60 s with an error naming the adb command; installs, push and pull get 10 minutes.
+**Android: adb calls time out instead of hanging the run.** A call to adb that never answered (a device dropping off USB, a stuck `adbd`) hung the whole run. Calls now stop after 60 s with an error naming the adb command; installs, push and pull get 10 minutes. The two adb calls made while picking a device (`adb devices`, `get-state`) stop after 30 s.
+
+**DeviceLab iOS: `all: allow` and `all: deny` also set each permission by name.** A simulator on iOS 27 is reported to store `all` without applying it, which leaves the app asking. The named calls go out together with `all`, so a launch waits no longer; a permission the simulator refuses is skipped. `all: unset` is unchanged.
 
 **DeviceLab iOS: back-to-back airplane mode steps each bring the app back ([#252](https://github.com/devicelab-dev/maestro-runner/issues/252)).** The next step started while Settings was still in front, so only the first toggle returned to the app. The step now waits up to 3 s for the app to be in front again. An airplane mode step's outcome ("already enabled", …) now shows in the console and the reports.
 
