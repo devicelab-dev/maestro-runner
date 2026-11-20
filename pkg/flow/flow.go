@@ -8,6 +8,17 @@ type Flow struct {
 	SourcePath string // Path to the source file
 	Config     Config // Flow configuration (appId, tags, etc.)
 	Steps      []Step // Steps to execute
+	// Sequence is set on a flow the workspace's executionOrder.flowsOrder
+	// lists; the flows of one list share the pointer.
+	Sequence *Sequence
+}
+
+// Sequence is one workspace's executionOrder: its flows run first, in the
+// order listed.
+type Sequence struct {
+	// StopOnFailure skips the flows listed after one that failed
+	// (continueOnFailure: false).
+	StopOnFailure bool
 }
 
 // IsSuite reports whether this flow runs as a suite: its header says `suite: true` and its steps can be split
