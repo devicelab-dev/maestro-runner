@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -111,16 +112,23 @@ func parseJSON(raw []byte) (hNode, error) {
 func parseFlatJSON(raw []byte) (hNode, error) {
 	var doc struct {
 		Nodes []struct {
-			Index       int     `json:"index"`
-			Type        string  `json:"type"`
-			Label       string  `json:"label"`
-			Identifier  string  `json:"identifier"`
-			Value       string  `json:"value"`
-			Rect        hBounds `json:"rect"`
-			Enabled     bool    `json:"enabled"`
-			Focused     *bool   `json:"focused"`
-			Selected    *bool   `json:"selected"`
-			ParentIndex *int    `json:"parentIndex"`
+			Index      int    `json:"index"`
+			Type       string `json:"type"`
+			Label      string `json:"label"`
+			Identifier string `json:"identifier"`
+			Value      string `json:"value"`
+			// The runner reports points, which can be fractional
+			// (158.33 on a 3x screen).
+			Rect struct {
+				X      float64 `json:"x"`
+				Y      float64 `json:"y"`
+				Width  float64 `json:"width"`
+				Height float64 `json:"height"`
+			} `json:"rect"`
+			Enabled     bool  `json:"enabled"`
+			Focused     *bool `json:"focused"`
+			Selected    *bool `json:"selected"`
+			ParentIndex *int  `json:"parentIndex"`
 		} `json:"nodes"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -134,7 +142,12 @@ func parseFlatJSON(raw []byte) (hNode, error) {
 		if text == "" {
 			text = n.Value
 		}
-		b := n.Rect
+		b := hBounds{
+			X:      int(math.Round(n.Rect.X)),
+			Y:      int(math.Round(n.Rect.Y)),
+			Width:  int(math.Round(n.Rect.Width)),
+			Height: int(math.Round(n.Rect.Height)),
+		}
 		node := hNode{Type: n.Type, ID: n.Identifier, Text: text, Bounds: &b}
 		if !n.Enabled {
 			node.Enabled = boolPtr(false)
