@@ -1821,6 +1821,10 @@ const htmlTemplate = `<!DOCTYPE html>
         // Marks the step the recording is at, and the steps it is inside.
         function highlightPlayingStep(seconds) {
             const items = document.querySelectorAll('#command-list .command-item[data-vt]');
+            const video = document.getElementById('flow-video-player');
+            // A recording can stop a moment before the flow does: at its end,
+            // the step it is at is the last one.
+            if (video && video.duration && seconds >= video.duration - 0.1) seconds = Infinity;
             let current = null;
             items.forEach(function(item) {
                 item.classList.remove('playing');
