@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **A file reached by `runFlow` or `retry` runs its own `onFlowStart` and `onFlowComplete`, as in Maestro ([#277](https://github.com/devicelab-dev/maestro-runner/pull/277)).** Only its `env:` was applied before. Maestro runs a sub-flow's hooks around its commands, so a file written as a shared part (log in, open a screen) can set itself up and clean up after itself. A failing `onFlowStart` skips the file's steps, failing steps still run `onFlowComplete`, and a failing hook fails the `runFlow` (in a `retry`, the attempt). **This changes existing flows:** a `runFlow` of a file that has hooks now runs them.
 
+**A flow file made only of `runFlow` steps is one flow, as in Maestro; `suite: true` splits it ([#284](https://github.com/devicelab-dev/maestro-runner/pull/284), [#278](https://github.com/devicelab-dev/maestro-runner/issues/278)).** Such a file was split into one flow per `runFlow`, each with its own report entry and a fresh `output`. It now runs as written: one flow, one report entry, `output` carried from one `runFlow` to the next. **This changes existing runs:** to keep the split, add `suite: true` to the file's header. The parts then run as separate flows, each with the suite file's `env:` under its own; `--parallel` now splits such a file too and hands the parts out to the devices, where it ran the file as one flow before. A `suite: true` file may hold only `runFlow` steps of files, two or more, without `when:`, `else` or inline commands, and no `onFlowStart` or `onFlowComplete` of its own; anything else fails validation and says why. A `suite: true` file reached by a `runFlow` or `retry` runs as one sub-flow, with a warning in the log.
+  ```yaml
+  appId: com.example.app
+  suite: true
+  ---
+  - runFlow: login.yaml
+  - runFlow: cart.yaml
+  ```
+
 **A `runFlow` or `runScript` skipped by its `when:` is reported as skipped, not passed ([#275](https://github.com/devicelab-dev/maestro-runner/pull/275)).** The report could not tell a branch that did not run from one that did. The flow's own status is unchanged: a flow with a skipped step still passes. A step skipped by `platform:` no longer prints ✗ in the console.
 
 **`retryTapIfNoChange: false` reads no hierarchy.** It was treated like `true` for the reads around a tap: two hierarchy reads per tap for nothing. Unset is still off, as in Maestro.
@@ -31,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
 **HTML report: the steps follow the screen recording ([#237](https://github.com/devicelab-dev/maestro-runner/issues/237)).** With `--record` (or `--video`), opening a flow's recording puts it beside the steps: the step the video is at is marked as it plays, and each step has its time on the video; a click on it plays the recording from that step. Steps inside `runFlow`, `repeat` and `retry` are included. `report.json` gains `artifacts.videoStartTime` in each flow's file; the times are within about a second, as a recorder takes a moment to produce its first frame. A report made by an older version shows the recording as before.
+
+**The steps inside a `runFlow`, `repeat` or `retry` are in the report as they run ([#276](https://github.com/devicelab-dev/maestro-runner/pull/276)).** They were written only when the outer step ended, so a long `runFlow` showed as one running step until it finished. The flow's file now gains them while the step runs, written at most four times a second, so a large `repeat` takes the same time as before. The finished report is unchanged.
 
 **JUnit carries each flow's tags** as `<property name="tags" value="smoke, auth"/>`, as Maestro writes them. `report.json` is unchanged.
 
