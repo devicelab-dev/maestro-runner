@@ -446,6 +446,8 @@ func (w *FlowWriter) SetVideo() {
 
 // SetVideoStart records when the screen recording started.
 func (w *FlowWriter) SetVideoStart(start time.Time) {
+	w.lock()
+	defer w.mu.Unlock()
 	w.flow.Artifacts.VideoStartTime = &start
 	w.flush()
 }
