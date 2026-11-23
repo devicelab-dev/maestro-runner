@@ -77,13 +77,44 @@ func (d *Driver) lookupOn(sel flow.Selector, alerts, aboveModal bool) (*screen, 
 // subtrees an aboveModal read added.
 const aboveModalPhase = "aboveModal"
 
+// aboveModalSchedule says which lookups of one wait ask for aboveModal: the
+// one after the first miss (a view already up is found on the second lookup),
+// then the first lookup past 1 s, 2 s, 4 s, 8 s… of waiting, so a view that
+// comes up later is found within about as long again as it took to appear.
+// A read due in the wait's last second is left to the one the caller makes
+// when the budget has run out.
+type aboveModalSchedule struct {
+	next time.Duration
+}
+
+// aboveModalFirstRecheck is when the doubling starts.
+const aboveModalFirstRecheck = time.Second
+
+func (s *aboveModalSchedule) due(attempt int, elapsed, budget time.Duration) bool {
+	if attempt == 0 {
+		s.next = aboveModalFirstRecheck
+		return false
+	}
+	if attempt == 1 {
+		return true
+	}
+	if elapsed < s.next || s.next >= budget-aboveModalFirstRecheck {
+		return false
+	}
+	for s.next <= elapsed {
+		s.next *= 2
+	}
+	return true
+}
+
 // findElement polls until sel matches an on-screen element or the budget runs
 // out. timeoutMs 0 takes the driver's default for required or optional steps.
 //
 // An element the app draws on top of a modal view is not in the plain tree.
-// The lookup after the first miss asks for it (aboveModal), and so does one
-// last lookup when the budget has run out, for a view that came up while
-// polling: an element that is nowhere costs two such reads, not one per poll.
+// Lookups ask for it (aboveModal) on a schedule, see aboveModalSchedule, and
+// once more when the budget has run out: a view that comes up while polling
+// is found soon after, and an element that is nowhere costs 6 such reads over
+// the default 17 s, not one per poll.
 func (d *Driver) findElement(sel flow.Selector, optional bool, timeoutMs int) (*Node, *screen, error) {
 	budget := d.findTimeout
 	if optional {
@@ -96,10 +127,11 @@ func (d *Driver) findElement(sel flow.Selector, optional bool, timeoutMs int) (*
 	deadline := start.Add(budget)
 	var lastErr error
 	lastLook := false
+	var schedule aboveModalSchedule
 	for attempt := 0; ; attempt++ {
 		// A system alert (a permission prompt) belongs to SpringBoard, not the
 		// app; include it after the first miss.
-		above := d.overModal || attempt == 1 || lastLook
+		above := schedule.due(attempt, time.Since(start), budget) || d.overModal || lastLook
 		sc, err := d.lookupOn(sel, attempt > 0, above)
 		if err == nil {
 			if node, merr := pick(sc, sel); merr == nil {

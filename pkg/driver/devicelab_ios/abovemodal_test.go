@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
 )
@@ -126,8 +127,8 @@ func TestLookupsReadAboveModalWhileKnown(t *testing.T) {
 	}
 }
 
-// An element that is nowhere costs two aboveModal reads however long the
-// wait: the one after the first miss and the last one.
+// An element that is nowhere costs two aboveModal reads over a 1 s wait: the
+// one after the first miss and the last one.
 func TestFindElementAbsentCostsTwoAboveModalReads(t *testing.T) {
 	d, fa, _ := newTestDriver(t, aboveModalAgent(new(atomic.Bool)))
 	if _, _, err := d.findElement(flow.Selector{Text: "Nowhere"}, false, 1000); err == nil {
@@ -163,15 +164,166 @@ func TestFindElementLastLookupReadsAboveModal(t *testing.T) {
 	}
 }
 
-// Absence checks stay on the plain tree when nothing is known to be drawn
-// over a modal view.
-func TestAssertNotVisibleAsksPlain(t *testing.T) {
+// An absence check polls the plain tree and confirms a miss with one
+// aboveModal read before it passes.
+func TestAssertNotVisibleConfirmsWithOneAboveModalRead(t *testing.T) {
 	d, fa, _ := newTestDriver(t, aboveModalAgent(new(atomic.Bool)))
 	if res := d.Execute(&flow.AssertNotVisibleStep{Selector: flow.Selector{Text: "Nowhere"}}); !res.Success {
 		t.Fatal(res.Message)
 	}
-	if flags := aboveModalFlags(fa); len(flags) != 1 || flags[0] {
-		t.Fatalf("lookups = %v, want one plain lookup", flags)
+	if flags := aboveModalFlags(fa); len(flags) != 2 || flags[0] || !flags[1] {
+		t.Fatalf("lookups = %v, want a plain miss and one aboveModal read", flags)
+	}
+}
+
+// While the element is still on the plain tree the check only polls it: no
+// aboveModal read until a miss.
+func TestAssertNotVisiblePollsPlainUntilAMiss(t *testing.T) {
+	var polls atomic.Int32
+	d, fa, _ := newTestDriver(t, func(cmd string, a Args) (*Response, error) {
+		if cmd == "find" && !a.AboveModal && polls.Add(1) <= 3 {
+			return tree(node(1, "Other", "Spinner", 0, 0, 10, 10)), nil
+		}
+		resp := tree()
+		if a.AboveModal {
+			resp.Phases = map[string]float64{aboveModalPhase: 0}
+		}
+		return resp, nil
+	})
+	if res := d.Execute(&flow.AssertNotVisibleStep{Selector: flow.Selector{Text: "Spinner"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	flags := aboveModalFlags(fa)
+	if len(flags) != 5 || countTrue(flags) != 1 || !flags[4] {
+		t.Fatalf("lookups = %v, want four plain polls then one aboveModal read", flags)
+	}
+}
+
+// #285: an element on a view drawn over a modal view is on screen. The first
+// step of a flow is an absence check: the plain tree misses the element, the
+// confirming read finds it, and the step keeps waiting and fails.
+func TestAssertNotVisibleFailsOnElementAboveModal(t *testing.T) {
+	d, fa, _ := newTestDriver(t, aboveModalAgent(nil))
+	res := d.Execute(&flow.AssertNotVisibleStep{BaseStep: flow.BaseStep{TimeoutMs: 400}, Selector: flow.Selector{Text: "Confirm"}})
+	if res.Success {
+		t.Fatal("assertNotVisible passed with the element on screen above a modal view")
+	}
+	flags := aboveModalFlags(fa)
+	if len(flags) < 3 || flags[0] || countTrue(flags) != len(flags)-1 {
+		t.Fatalf("lookups = %v, want a plain miss then aboveModal reads only", flags)
+	}
+	// extendedWaitUntil notVisible is the same check.
+	d2, _, _ := newTestDriver(t, aboveModalAgent(nil))
+	res = d2.Execute(&flow.WaitUntilStep{BaseStep: flow.BaseStep{TimeoutMs: 400}, NotVisible: &flow.Selector{Text: "Confirm"}})
+	if res.Success {
+		t.Fatal("extendedWaitUntil notVisible passed with the element on screen above a modal view")
+	}
+}
+
+// The check waits for a view drawn over a modal view to go, then passes.
+func TestAssertNotVisibleWaitsForViewAboveModalToGo(t *testing.T) {
+	var up atomic.Bool
+	up.Store(true)
+	var asked atomic.Int32
+	inner := aboveModalAgent(&up)
+	d, _, _ := newTestDriver(t, func(cmd string, a Args) (*Response, error) {
+		if cmd == "find" && asked.Add(1) == 4 {
+			up.Store(false)
+		}
+		return inner(cmd, a)
+	})
+	if res := d.Execute(&flow.AssertNotVisibleStep{Selector: flow.Selector{Text: "Confirm"}}); !res.Success {
+		t.Fatal(res.Message)
+	}
+	if asked.Load() < 4 {
+		t.Fatalf("passed after %d lookups, with the view still up", asked.Load())
+	}
+}
+
+// A count is an absence check too when it sets an upper bound.
+func TestAssertCountConfirmsAboveModal(t *testing.T) {
+	d, _, _ := newTestDriver(t, aboveModalAgent(nil))
+	res := d.Execute(&flow.AssertVisibleStep{BaseStep: flow.BaseStep{TimeoutMs: 300}, Selector: flow.Selector{Text: "Confirm"}, Count: "0"})
+	if res.Success {
+		t.Fatal("count 0 passed with a match on screen above a modal view")
+	}
+	d2, fa2, _ := newTestDriver(t, aboveModalAgent(nil))
+	res = d2.Execute(&flow.AssertVisibleStep{Selector: flow.Selector{Text: "Confirm"}, Count: "1"})
+	if !res.Success {
+		t.Fatal(res.Message)
+	}
+	if flags := aboveModalFlags(fa2); len(flags) != 2 || flags[0] || !flags[1] {
+		t.Fatalf("lookups = %v, want a plain miss then an aboveModal read", flags)
+	}
+	d3, fa3, _ := newTestDriver(t, aboveModalAgent(new(atomic.Bool)))
+	res = d3.Execute(&flow.AssertVisibleStep{Selector: flow.Selector{Text: "Panel"}, Count: "1"})
+	if !res.Success {
+		t.Fatal(res.Message)
+	}
+	if flags := aboveModalFlags(fa3); len(flags) != 2 || flags[0] || !flags[1] {
+		t.Fatalf("lookups = %v, want the count and one confirming aboveModal read", flags)
+	}
+}
+
+// Over the default 17 s wait with nothing found, the schedule asks five
+// times: after the first miss, then past 1, 2, 4 and 8 s. With the read made
+// when the budget has run out that is 6 aboveModal reads, against ~80 polls.
+func TestAboveModalScheduleOverDefaultWait(t *testing.T) {
+	var s aboveModalSchedule
+	var at []time.Duration
+	step := 200 * time.Millisecond // pollInterval plus a lookup
+	attempt := 0
+	for elapsed := time.Duration(0); elapsed <= defaultFindTimeout; elapsed += step {
+		if s.due(attempt, elapsed, defaultFindTimeout) {
+			at = append(at, elapsed)
+		}
+		attempt++
+	}
+	want := []time.Duration{step, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+	if len(at) != len(want) {
+		t.Fatalf("aboveModal reads at %v, want %v", at, want)
+	}
+	for i := range want {
+		if at[i] != want[i] {
+			t.Fatalf("aboveModal reads at %v, want %v", at, want)
+		}
+	}
+	// A slow lookup that skips past several marks asks once, not once per mark.
+	s = aboveModalSchedule{}
+	s.due(0, 0, defaultFindTimeout)
+	s.due(1, step, defaultFindTimeout)
+	if !s.due(2, 5*time.Second, defaultFindTimeout) || s.due(3, 5200*time.Millisecond, defaultFindTimeout) {
+		t.Fatal("after a 5 s gap the schedule should ask once and wait for 8 s")
+	}
+}
+
+// The same over a real wait: 2.5 s with nothing found is three aboveModal
+// reads (after the first miss, past 1 s, and the last one).
+func TestFindElementAboveModalReadsOverAWait(t *testing.T) {
+	d, fa, _ := newTestDriver(t, aboveModalAgent(new(atomic.Bool)))
+	if _, _, err := d.findElement(flow.Selector{Text: "Nowhere"}, false, 2500); err == nil {
+		t.Fatal("found an element that is not there")
+	}
+	flags := aboveModalFlags(fa)
+	if n := countTrue(flags); n != 3 || !flags[len(flags)-1] {
+		t.Fatalf("aboveModal lookups = %d of %d (%v), want 3 with the last one", n, len(flags), flags)
+	}
+}
+
+// A view that comes up over a modal view 1.2 s into the wait is found by the
+// read past 2 s, not at the end of a 10 s budget.
+func TestFindElementFindsLateViewAboveModalSoon(t *testing.T) {
+	var up atomic.Bool
+	d, _, _ := newTestDriver(t, aboveModalAgent(&up))
+	timer := time.AfterFunc(1200*time.Millisecond, func() { up.Store(true) })
+	defer timer.Stop()
+	start := time.Now()
+	n, _, err := d.findElement(flow.Selector{Text: "Confirm"}, false, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); n.Label != "Confirm" || took < 1200*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("found %q after %v, want the sheet's button between 1.2 s and 3 s", n.Label, took)
 	}
 }
 

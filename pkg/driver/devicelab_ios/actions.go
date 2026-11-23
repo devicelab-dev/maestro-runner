@@ -488,16 +488,41 @@ func (d *Driver) assertCount(s *flow.AssertVisibleStep) *core.CommandResult {
 	}
 	deadline := time.Now().Add(d.budget(s.Optional, s.TimeoutMs))
 	got := 0
-	for {
-		if sc, err := d.lookup(s.Selector, true); err == nil {
-			if matches, merr := matchAll(sc, s.Selector); merr == nil {
-				got = len(matches)
-				if ok(got) {
-					return core.SuccessResult(fmt.Sprintf("%d match(es) for %s", got, describe(s.Selector)), nil)
+	// count reads the matches once; read is false when the lookup failed.
+	count := func(above bool) (n int, read bool) {
+		sc, err := d.lookupOn(s.Selector, true, above)
+		if err != nil {
+			return 0, false
+		}
+		matches, merr := matchAll(sc, s.Selector)
+		return len(matches), merr == nil
+	}
+	lastLook := false
+	for attempt := 0; ; attempt++ {
+		// As in findElement, the read after the first miss asks for what is
+		// drawn on top of a modal view, and so does the last one.
+		above := d.overModal || lastLook || attempt == 1
+		if n, read := count(above); read {
+			got = n
+			// A count from the plain tree misses matches the app draws on
+			// top of a modal view (#285): it is confirmed by one aboveModal
+			// read before the step passes, as assertNotVisible does.
+			if ok(got) && !above {
+				if n, read = count(true); read {
+					got = n
 				}
+				above = read
+			}
+			if ok(got) && above {
+				return core.SuccessResult(fmt.Sprintf("%d match(es) for %s", got, describe(s.Selector)), nil)
 			}
 		}
 		if time.Now().After(deadline) {
+			// One aboveModal read before failing: the matches may be there.
+			if !above && !lastLook {
+				lastLook = true
+				continue
+			}
 			break
 		}
 		time.Sleep(pollInterval)
@@ -517,15 +542,21 @@ func (d *Driver) budget(optional bool, timeoutMs int) time.Duration {
 }
 
 // assertNotVisible passes as soon as a lookup finds no on-screen match.
+//
+// The plain tree does not have what the app draws on top of a modal view, so
+// a miss on it is confirmed by one aboveModal read before the step passes
+// (#285): an element on such a view is on screen. When that read finds it,
+// overModal is set and the polling goes on with aboveModal reads.
 func (d *Driver) assertNotVisible(sel flow.Selector, timeoutMs int) *core.CommandResult {
 	if timeoutMs <= 0 {
 		timeoutMs = 5000
 	}
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	for {
-		sc, err := d.lookup(sel, true)
+		above := d.overModal
+		sc, err := d.lookupOn(sel, true, above)
 		if err == nil {
-			if _, perr := pick(sc, sel); perr != nil {
+			if _, perr := pick(sc, sel); perr != nil && (above || d.absentAboveModal(sel)) {
 				return core.SuccessResult("not visible: "+describe(sel), nil)
 			}
 		}
@@ -536,6 +567,17 @@ func (d *Driver) assertNotVisible(sel flow.Selector, timeoutMs int) *core.Comman
 	}
 	err := fmt.Errorf("%s is still visible", describe(sel))
 	return core.ErrorResult(err, err.Error())
+}
+
+// absentAboveModal makes one aboveModal lookup and reports whether sel is
+// missing from it too. A lookup that fails confirms nothing.
+func (d *Driver) absentAboveModal(sel flow.Selector) bool {
+	sc, err := d.lookupOn(sel, true, true)
+	if err != nil {
+		return false
+	}
+	_, perr := pick(sc, sel)
+	return perr != nil
 }
 
 func (d *Driver) waitUntil(s *flow.WaitUntilStep) *core.CommandResult {
