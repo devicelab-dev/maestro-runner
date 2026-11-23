@@ -340,7 +340,9 @@ func (d *Driver) scrollUntilVisible(s *flow.ScrollUntilVisibleStep) *core.Comman
 	centerScrolls := 0
 	var shown *Node // on screen and visible enough, though not yet centred
 	for i := 0; ; i++ {
-		sc, err := d.lookup(s.Element, i > 0)
+		// The round after the first scroll also reads what the app draws on
+		// top of a modal view, as findElement does after its first miss.
+		sc, err := d.lookupOn(s.Element, i > 0, d.overModal || i == 1)
 		if err == nil {
 			if node, perr := pick(sc, s.Element); perr == nil {
 				w, h := d.screenSize(sc)

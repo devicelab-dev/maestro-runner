@@ -34,13 +34,27 @@ var errNotFound = errors.New("element not found")
 // lookup asks the agent once. Plain selectors go through `find` (coarse match
 // on the device, candidates only); relative selectors need their anchors and
 // the parent links, so they take the whole on-screen tree.
+//
+// The tree leaves out what is behind a modal view. What the app draws on top
+// of one is read too only while the driver knows there is such a thing
+// (overModal), which a lookup that missed finds out: see findElement.
 func (d *Driver) lookup(sel flow.Selector, alerts bool) (*screen, error) {
+	return d.lookupOn(sel, alerts, d.overModal)
+}
+
+// lookupOn is lookup with the choice made by the caller: aboveModal asks the
+// agent to add what the app draws on top of a modal view, such as a sheet
+// added to the window over a presented view controller (#285). The agent
+// reads the screen twice for it, so it is not asked on every lookup. The
+// answer says whether anything was added, which sets overModal: while it is
+// set every lookup asks, and the first one that adds nothing clears it.
+func (d *Driver) lookupOn(sel flow.Selector, alerts, aboveModal bool) (*screen, error) {
 	var resp *Response
 	var err error
 	if hasRelative(sel) || sel.Width > 0 || sel.Height > 0 {
-		resp, err = d.call("snapshot", &Args{VisibleOnly: true, Alerts: alerts})
+		resp, err = d.call("snapshot", &Args{VisibleOnly: true, Alerts: alerts, AboveModal: aboveModal})
 	} else {
-		args := &Args{MinVisible: minVisible, Alerts: alerts}
+		args := &Args{MinVisible: minVisible, Alerts: alerts, AboveModal: aboveModal}
 		if sel.Text != "" {
 			args.Needles = core.LiteralNeedles(sel.Text)
 		}
@@ -52,12 +66,24 @@ func (d *Driver) lookup(sel flow.Selector, alerts bool) (*screen, error) {
 	if err != nil {
 		return nil, err
 	}
+	if aboveModal {
+		d.overModal = resp.Phases[aboveModalPhase] > 0
+	}
 	p := resp.payload()
 	return &screen{nodes: p.Nodes, width: p.ScreenW, height: p.ScreenH, snapshotID: resp.SnapshotID, truncated: p.Truncated}, nil
 }
 
+// aboveModalPhase is the agent's count, in a response's phases, of the
+// subtrees an aboveModal read added.
+const aboveModalPhase = "aboveModal"
+
 // findElement polls until sel matches an on-screen element or the budget runs
 // out. timeoutMs 0 takes the driver's default for required or optional steps.
+//
+// An element the app draws on top of a modal view is not in the plain tree.
+// The lookup after the first miss asks for it (aboveModal), and so does one
+// last lookup when the budget has run out, for a view that came up while
+// polling: an element that is nowhere costs two such reads, not one per poll.
 func (d *Driver) findElement(sel flow.Selector, optional bool, timeoutMs int) (*Node, *screen, error) {
 	budget := d.findTimeout
 	if optional {
@@ -69,10 +95,12 @@ func (d *Driver) findElement(sel flow.Selector, optional bool, timeoutMs int) (*
 	start := time.Now()
 	deadline := start.Add(budget)
 	var lastErr error
+	lastLook := false
 	for attempt := 0; ; attempt++ {
 		// A system alert (a permission prompt) belongs to SpringBoard, not the
 		// app; include it after the first miss.
-		sc, err := d.lookup(sel, attempt > 0)
+		above := d.overModal || attempt == 1 || lastLook
+		sc, err := d.lookupOn(sel, attempt > 0, above)
 		if err == nil {
 			if node, merr := pick(sc, sel); merr == nil {
 				logger.Debug("[devicelab-ios] found %s → %s %q vis=%.2f bounds %v (attempt %d)", describe(sel),
@@ -86,6 +114,10 @@ func (d *Driver) findElement(sel flow.Selector, optional bool, timeoutMs int) (*
 			lastErr = err
 		}
 		if time.Now().After(deadline) || d.context().Err() != nil {
+			if !above && !lastLook && d.context().Err() == nil {
+				lastLook = true
+				continue
+			}
 			if lastErr == nil {
 				lastErr = errNotFound
 			}

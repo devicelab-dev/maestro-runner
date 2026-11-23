@@ -56,6 +56,9 @@ type Driver struct {
 	// lookup: the element appeared while we polled, so the screen was still
 	// changing (a web page still loading).
 	foundLate bool
+	// overModal is set while the app draws something on top of a modal view
+	// (see lookupOn): lookups then read that too.
+	overModal bool
 
 	// autoAlert answers a system permission prompt ("accept", "dismiss" or
 	// "" to leave it), from the last launchApp's permissions; alertWatchUntil
@@ -189,9 +192,11 @@ func (d *Driver) Screenshot() ([]byte, error) {
 }
 
 // Hierarchy implements core.Driver: the frontmost app's tree in the flat
-// {"nodes":[…]} JSON the report and `hierarchy` command read.
+// {"nodes":[…]} JSON the report and `hierarchy` command read. It includes
+// what the app draws on top of a modal view (#285): a person reading the tree
+// expects what is on screen, and one read may cost a second snapshot.
 func (d *Driver) Hierarchy() ([]byte, error) {
-	resp, err := d.call("snapshot", &Args{Alerts: true})
+	resp, err := d.call("snapshot", &Args{Alerts: true, AboveModal: true})
 	if err != nil {
 		return nil, err
 	}
