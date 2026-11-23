@@ -23,6 +23,7 @@ type Args struct {
 	MaxResults  int               `json:"maxResults,omitempty"`
 	Alerts      bool              `json:"alerts,omitempty"`
 	DeadlineMs  float64           `json:"deadlineMs,omitempty"`
+	AboveModal  bool              `json:"aboveModal,omitempty"`
 	Kind        string            `json:"kind,omitempty"`
 	X           *float64          `json:"x,omitempty"`
 	Y           *float64          `json:"y,omitempty"`
