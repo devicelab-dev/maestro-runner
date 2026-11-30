@@ -53,12 +53,26 @@ func (d *Driver) evalRetry(opts *rod.EvalOptions) (*proto.RuntimeRemoteObject, e
 // Uses Rod's clone-based timeout: creates a new page object with deadline.
 func (d *Driver) findElement(sel flow.Selector, optional bool, stepTimeoutMs int) (*rod.Element, *core.ElementInfo, error) {
 	d.recordUnsupportedFields(&sel)
-	if err := d.selectorError(sel); err != nil {
-		return nil, nil, err
-	}
 
 	timeout := d.calculateTimeout(optional, stepTimeoutMs)
 	deadline := time.Now().Add(timeout)
+	// The timeout is checked between attempts, so it also has to end a call
+	// to a page that has stopped answering: until the lookup is over, each
+	// CDP call waits no longer than what is left of it.
+	endLookup := d.boundLookup(deadline)
+	var unanswered *noAnswerError
+	ended := false
+	end := func() {
+		if !ended {
+			ended = true
+			unanswered = endLookup()
+		}
+	}
+	defer end()
+
+	if err := d.selectorError(sel); err != nil {
+		return nil, nil, err
+	}
 
 	var lastErr error
 	for time.Now().Before(deadline) {
@@ -71,6 +85,11 @@ func (d *Driver) findElement(sel flow.Selector, optional bool, stepTimeoutMs int
 	}
 
 	hint := d.crossOriginHint()
+	end()
+	if unanswered != nil && unanswered.Waited >= pageSilentAfter {
+		return nil, nil, fmt.Errorf("element '%s' not found within %v: the page stopped answering (no reply to %s for %v): %w",
+			sel.Describe(), timeout, unanswered.Method, unanswered.Waited.Round(100*time.Millisecond), unanswered)
+	}
 	if lastErr != nil {
 		return nil, nil, fmt.Errorf("element '%s' not found within %v%s: %w", sel.Describe(), timeout, hint, lastErr)
 	}

@@ -1482,7 +1482,9 @@ func (d *Driver) evalBrowserScript(step *flow.EvalBrowserScriptStep) *core.Comma
 	// and Page.Eval sets AwaitPromise=true, so await works inside the script.
 	js := fmt.Sprintf("async () => { %s }", step.Script)
 
-	obj, err := d.page.Eval(js)
+	// A flow's own script may await for as long as it likes: it is the one
+	// call the driver puts no time limit on.
+	obj, err := d.page.Context(withoutCeiling(d.page.GetContext())).Eval(js)
 	if err != nil {
 		return errorResult(fmt.Errorf("evalBrowserScript: %w", err), "")
 	}

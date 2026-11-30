@@ -16,6 +16,7 @@ import (
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
 	"github.com/devicelab-dev/maestro-runner/pkg/report"
 	"github.com/go-rod/rod"
+	rodcdp "github.com/go-rod/rod/lib/cdp"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/proto"
 )
@@ -44,6 +45,8 @@ type Driver struct {
 	browser *rod.Browser
 	page    *rod.Page
 	config  Config
+	// calls limits how long each CDP call waits for the page (deadline.go).
+	calls *boundedClient
 
 	findTimeoutMs int
 	clipboard     string
@@ -136,8 +139,16 @@ func New(cfg Config) (*Driver, error) {
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
 	}
 
+	// The driver's own client, so every CDP call has a time limit: a page
+	// that stops answering fails its step instead of holding it (#294).
+	client, err := rodcdp.StartWithURL(context.Background(), controlURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to browser: %w", err)
+	}
+	calls := newBoundedClient(client)
+
 	// Connect with NoDefaultDevice so we control the viewport
-	browser := rod.New().ControlURL(controlURL).NoDefaultDevice()
+	browser := rod.New().Client(calls).NoDefaultDevice()
 	if err := browser.Connect(); err != nil {
 		return nil, fmt.Errorf("failed to connect to browser: %w", err)
 	}
@@ -166,6 +177,7 @@ func New(cfg Config) (*Driver, error) {
 	d := &Driver{
 		browser:       browser,
 		page:          page,
+		calls:         calls,
 		config:        cfg,
 		findTimeoutMs: defaultFindTimeoutMs,
 		viewportW:     cfg.ViewportW,
