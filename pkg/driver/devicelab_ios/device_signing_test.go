@@ -95,8 +95,8 @@ func TestProfileCheck(t *testing.T) {
 	if err := p.check("TEAM123456", "00008020-AAAA", "dev.devicelab.agent", now); err == nil || !strings.Contains(err.Error(), "does not include device") {
 		t.Fatalf("unregistered device: %v", err)
 	}
-	if err := p.check("OTHERTEAM1", dev, "dev.devicelab.agent", now); err == nil {
-		t.Fatal("another team's profile should not match")
+	if err := p.check("OTHERTEAM1", dev, "dev.devicelab.agent", now); err == nil || !strings.Contains(err.Error(), "belongs to team TEAM123456, not OTHERTEAM1") {
+		t.Fatalf("another team's profile should not match: %v", err)
 	}
 	if err := p.check("TEAM123456", dev, "dev.devicelab.agent", now.AddDate(2, 0, 0)); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expired profile: %v", err)
@@ -104,6 +104,85 @@ func TestProfileCheck(t *testing.T) {
 	p.ProvisionedDevices, p.ProvisionsAllDevices = nil, true
 	if err := p.check("TEAM123456", "anything", "dev.devicelab.agent", now); err != nil {
 		t.Fatalf("an all-devices profile covers any device: %v", err)
+	}
+}
+
+// legacyProfile is a team's wildcard profile whose App ID prefix is not the
+// Team ID, as older Apple Developer teams have (#293).
+func legacyProfile(t *testing.T) provisioningProfile {
+	t.Helper()
+	raw := strings.Replace(sampleProfile, "<string>TEAM123456.*</string>", "<string>LEGACY7890.*</string>", 1)
+	raw = strings.Replace(raw, "<key>AppIDName</key>",
+		"<key>ApplicationIdentifierPrefix</key>\n\t<array>\n\t\t<string>LEGACY7890</string>\n\t</array>\n\t<key>AppIDName</key>", 1)
+	p, err := parseProfile([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.ApplicationIdentifierPrefix) != 1 || p.appIdentifier() != "LEGACY7890.*" {
+		t.Fatalf("profile = %+v", p)
+	}
+	return p
+}
+
+func TestProfileCheckAcceptsALegacyAppIDPrefix(t *testing.T) {
+	p := legacyProfile(t)
+	now := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	const dev = "00008101-001C0C660A13001E"
+	for _, id := range []string{"dev.devicelab.agent", "dev.devicelab.agent.uitests.xctrunner", "com.example.own.agent"} {
+		if err := p.check("TEAM123456", dev, id, now); err != nil {
+			t.Errorf("%s: a wildcard profile with a legacy prefix covers the team's bundle ids: %v", id, err)
+		}
+	}
+	if got := p.appIDPrefix("TEAM123456"); got != "LEGACY7890" {
+		t.Errorf("appIDPrefix = %q, want the profile's own", got)
+	}
+	// The team is still checked, against the profile's TeamIdentifier.
+	if err := p.check("OTHERTEAM1", dev, "dev.devicelab.agent", now); err == nil || !strings.Contains(err.Error(), "check --team-id") {
+		t.Errorf("another team's profile: %v", err)
+	}
+	// An explicit App ID under the legacy prefix covers only its bundle id.
+	p.Entitlements["application-identifier"] = "LEGACY7890.dev.devicelab.agent"
+	if err := p.check("TEAM123456", dev, "dev.devicelab.agent", now); err != nil {
+		t.Errorf("explicit App ID: %v", err)
+	}
+	err := p.check("TEAM123456", dev, "dev.devicelab.agent.uitests.xctrunner", now)
+	if err == nil || !strings.Contains(err.Error(), "not LEGACY7890.dev.devicelab.agent.uitests.xctrunner") {
+		t.Errorf("explicit App ID for another bundle: %v", err)
+	}
+}
+
+func TestProfileAppIDPrefix(t *testing.T) {
+	profile := func(appID string, listed ...string) provisioningProfile {
+		return provisioningProfile{
+			Name: "p", ApplicationIdentifierPrefix: listed,
+			Entitlements: map[string]interface{}{"application-identifier": appID},
+		}
+	}
+	cases := []struct {
+		name string
+		p    provisioningProfile
+		want string
+	}{
+		{"team prefix, listed", profile("TEAM.*", "TEAM"), "TEAM"},
+		{"legacy prefix, listed", profile("OLD.*", "OLD"), "OLD"},
+		{"one of several listed", profile("OLD.com.x", "TEAM", "OLD"), "OLD"},
+		{"a prefix the profile does not list", profile("ELSE.*", "OLD"), ""},
+		{"nothing listed: the team id", profile("TEAM.*"), "TEAM"},
+		{"nothing listed, another prefix", profile("OLD.*"), ""},
+		{"no application-identifier", profile("", "TEAM"), ""},
+		{"no application-identifier, nothing listed", profile(""), ""},
+	}
+	for _, c := range cases {
+		if got := c.p.appIDPrefix("TEAM"); got != c.want {
+			t.Errorf("%s: appIDPrefix = %q, want %q", c.name, got, c.want)
+		}
+	}
+	// A profile that lists no prefix and no team is held to --team-id.
+	now := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	bare := profile("OLD.*")
+	bare.ProvisionsAllDevices = true
+	if err := bare.check("TEAM", "dev", "dev.devicelab.agent", now); err == nil || !strings.Contains(err.Error(), "not TEAM.dev.devicelab.agent") {
+		t.Errorf("unlisted prefix: %v", err)
 	}
 }
 
@@ -197,6 +276,15 @@ func TestParseEntitlements(t *testing.T) {
 	}
 	if _, err := parseEntitlements(raw, "TEAM123456", "dev.devicelab.agent"); err == nil {
 		t.Error("entitlements for another bundle id should be rejected")
+	}
+	// Signed under a legacy App ID prefix: the team entitlement stays the
+	// Team ID, the application-identifier starts with the profile's prefix.
+	legacy := []byte(strings.Replace(string(raw), "TEAM123456.dev", "LEGACY7890.dev", 1))
+	if _, err := parseEntitlements(legacy, "LEGACY7890", "dev.devicelab.agent.uitests.xctrunner"); err != nil {
+		t.Errorf("legacy prefix: %v", err)
+	}
+	if _, err := parseEntitlements(legacy, "TEAM123456", "dev.devicelab.agent.uitests.xctrunner"); err == nil {
+		t.Error("entitlements under another prefix than the profile's should be rejected")
 	}
 	if _, err := parseEntitlements([]byte("junk"), "T", "x"); err == nil {
 		t.Error("garbage should not parse")

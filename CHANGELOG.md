@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **DeviceLab iOS: `all: allow` and `all: deny` also set each permission by name.** A simulator on iOS 27 stores `all` without applying it: the app still reads every permission as not asked, so it prompts (and `all: deny` denied nothing). The named calls go out together with `all`, so a launch waits no longer; a permission the simulator refuses is skipped. `all: unset` is unchanged.
 
+**DeviceLab iOS on a real iPhone: signing accepts a team profile with a legacy App ID prefix ([#293](https://github.com/devicelab-dev/maestro-runner/issues/293)).** Older Apple Developer teams have a wildcard App ID whose prefix is not the Team ID, and Xcode picks that profile for the agent. maestro-runner expected `<team id>.<bundle id>` and stopped with `provisioning profile "iOS Team Provisioning Profile: *" is for "AAAAAAAAAA.*", not BBBBBBBBBB.dev.devicelab.agent...`, though iOS runs what such a profile signs. The App ID is now matched against the profile's own prefix, and `--team-id` against the profile's team. Since 1.1.29.
+
 **DeviceLab iOS: back-to-back airplane mode steps each bring the app back ([#252](https://github.com/devicelab-dev/maestro-runner/issues/252)).** The next step started while Settings was still in front, so only the first toggle returned to the app. The step now waits up to 3 s for the app to be in front again. An airplane mode step's outcome ("already enabled", …) now shows in the console and the reports.
 
 ## [1.1.31] - 2026-11-11

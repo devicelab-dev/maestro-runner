@@ -129,14 +129,18 @@ func signedAgentDir(key string) string {
 // provisioningProfile is the part of a decoded embedded.mobileprovision the
 // signer checks.
 type provisioningProfile struct {
-	Name                  string                 `plist:"Name"`
-	UUID                  string                 `plist:"UUID"`
-	TeamIdentifier        []string               `plist:"TeamIdentifier"`
-	ExpirationDate        time.Time              `plist:"ExpirationDate"`
-	ProvisionedDevices    []string               `plist:"ProvisionedDevices"`
-	ProvisionsAllDevices  bool                   `plist:"ProvisionsAllDevices"`
-	Entitlements          map[string]interface{} `plist:"Entitlements"`
-	DeveloperCertificates [][]byte               `plist:"DeveloperCertificates"`
+	Name           string   `plist:"Name"`
+	UUID           string   `plist:"UUID"`
+	TeamIdentifier []string `plist:"TeamIdentifier"`
+	// ApplicationIdentifierPrefix is what the profile's App IDs start with:
+	// the Team ID, except for an App ID an older team registered before
+	// Apple made the two the same.
+	ApplicationIdentifierPrefix []string               `plist:"ApplicationIdentifierPrefix"`
+	ExpirationDate              time.Time              `plist:"ExpirationDate"`
+	ProvisionedDevices          []string               `plist:"ProvisionedDevices"`
+	ProvisionsAllDevices        bool                   `plist:"ProvisionsAllDevices"`
+	Entitlements                map[string]interface{} `plist:"Entitlements"`
+	DeveloperCertificates       [][]byte               `plist:"DeveloperCertificates"`
 }
 
 // parseProfile reads the plist `security cms -D` prints for a profile.
@@ -151,10 +155,30 @@ func parseProfile(raw []byte) (provisioningProfile, error) {
 	return p, nil
 }
 
-// appIdentifier is the profile's application-identifier (TEAM.id or TEAM.*).
+// appIdentifier is the profile's application-identifier (PREFIX.id or
+// PREFIX.*).
 func (p provisioningProfile) appIdentifier() string {
 	s, _ := p.Entitlements["application-identifier"].(string)
 	return s
+}
+
+// appIDPrefix is the App ID prefix the profile's application-identifier
+// starts with, or "" when it is not one the profile lists. Most teams have
+// one prefix, their Team ID; an older team's wildcard App ID can have
+// another, and iOS runs what such a profile signs. A profile that lists no
+// prefix is held to the Team ID.
+func (p provisioningProfile) appIDPrefix(team string) string {
+	prefix, _, _ := strings.Cut(p.appIdentifier(), ".")
+	listed := p.ApplicationIdentifierPrefix
+	if len(listed) == 0 {
+		listed = []string{team}
+	}
+	for _, l := range listed {
+		if l != "" && l == prefix {
+			return prefix
+		}
+	}
+	return ""
 }
 
 // check reports why the profile cannot run bundleID of team on udid at now.
@@ -166,17 +190,25 @@ func (p provisioningProfile) check(team, udid, bundleID string, now time.Time) e
 		return fmt.Errorf("provisioning profile %q does not include device %s: register the device in team %s "+
 			"(Xcode > Window > Devices and Simulators, or developer.apple.com > Devices)", p.Name, udid, team)
 	}
+	if len(p.TeamIdentifier) > 0 && !containsFold(p.TeamIdentifier, team) {
+		return fmt.Errorf("provisioning profile %q belongs to team %s, not %s: check --team-id",
+			p.Name, strings.Join(p.TeamIdentifier, ", "), team)
+	}
 	appID := p.appIdentifier()
-	if !appIDMatches(appID, team, bundleID) {
+	prefix := p.appIDPrefix(team)
+	if prefix == "" {
 		return fmt.Errorf("provisioning profile %q is for %q, not %s.%s", p.Name, appID, team, bundleID)
+	}
+	if !appIDMatches(appID, prefix, bundleID) {
+		return fmt.Errorf("provisioning profile %q is for %q, not %s.%s", p.Name, appID, prefix, bundleID)
 	}
 	return nil
 }
 
-// appIDMatches reports whether an application-identifier (TEAM.id, TEAM.*,
-// TEAM.prefix.*) covers bundleID of team.
-func appIDMatches(appID, team, bundleID string) bool {
-	prefix := team + "."
+// appIDMatches reports whether an application-identifier (PREFIX.id,
+// PREFIX.*, PREFIX.part.*) covers bundleID under the App ID prefix.
+func appIDMatches(appID, prefix, bundleID string) bool {
+	prefix += "."
 	if !strings.HasPrefix(appID, prefix) {
 		return false
 	}
@@ -244,15 +276,15 @@ func certSHA1(der []byte) string {
 }
 
 // parseEntitlements reads an entitlements plist and checks it is for
-// bundleID of team.
-func parseEntitlements(raw []byte, team, bundleID string) (map[string]interface{}, error) {
+// bundleID under the App ID prefix (the one its profile signs with).
+func parseEntitlements(raw []byte, prefix, bundleID string) (map[string]interface{}, error) {
 	var ent map[string]interface{}
 	if _, err := plist.Unmarshal(raw, &ent); err != nil {
 		return nil, fmt.Errorf("bad entitlements: %w", err)
 	}
 	appID, _ := ent["application-identifier"].(string)
-	if appID != team+"."+bundleID {
-		return nil, fmt.Errorf("entitlements are for %q, not %s.%s", appID, team, bundleID)
+	if appID != prefix+"."+bundleID {
+		return nil, fmt.Errorf("entitlements are for %q, not %s.%s", appID, prefix, bundleID)
 	}
 	return ent, nil
 }
@@ -486,11 +518,13 @@ func (s *deviceSigner) sign(ctx context.Context, products, dir string) (signedAg
 			return marker, fmt.Errorf("embed profile in %s: %v: %s", filepath.Base(app), err, strings.TrimSpace(string(out)))
 		}
 	}
-	for _, target := range []struct{ app, stub, id string }{
-		{runner, stubRunner, s.ids.runner},
-		{host, stubHost, s.ids.host},
+	// Each bundle's entitlements carry the App ID prefix of its own profile,
+	// which is not the Team ID for an older team's wildcard App ID.
+	for _, target := range []struct{ app, stub, id, prefix string }{
+		{runner, stubRunner, s.ids.runner, runnerProfile.appIDPrefix(s.team)},
+		{host, stubHost, s.ids.host, hostProfile.appIDPrefix(s.team)},
 	} {
-		ent, err := stubEntitlements(ctx, target.stub, s.team, target.id)
+		ent, err := stubEntitlements(ctx, target.stub, target.prefix, target.id)
 		if err != nil {
 			return marker, err
 		}
@@ -562,8 +596,8 @@ func readProfile(ctx context.Context, path string) (provisioningProfile, error) 
 }
 
 // stubEntitlements returns the entitlements Xcode signed a stub bundle with,
-// checked to be for id of team.
-func stubEntitlements(ctx context.Context, app, team, id string) ([]byte, error) {
+// checked to be for id under the App ID prefix.
+func stubEntitlements(ctx context.Context, app, prefix, id string) ([]byte, error) {
 	out, err := exec.CommandContext(ctx, "codesign", "-d", "--entitlements", "-", "--xml", app).Output()
 	if err != nil || len(out) == 0 {
 		// codesign before macOS 12 has no --xml; ":-" is its XML form.
@@ -572,7 +606,7 @@ func stubEntitlements(ctx context.Context, app, team, id string) ([]byte, error)
 	if err != nil {
 		return nil, fmt.Errorf("read entitlements of %s: %w", filepath.Base(app), err)
 	}
-	if _, err := parseEntitlements(out, team, id); err != nil {
+	if _, err := parseEntitlements(out, prefix, id); err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(app), err)
 	}
 	return out, nil
