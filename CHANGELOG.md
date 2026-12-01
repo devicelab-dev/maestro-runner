@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **`appId: ${X}` can use an `X` from the flow's own `env:`.** The appId was expanded before the flow's `env:` was applied, so it read "undefined"; only `-e` worked.
 
+**Android (DeviceLab driver): typing into a form no longer waits on a field that already has focus.** A tap on a text field waited 300 ms for the screen to change when only the focus had moved, and the `inputText` after it waited 1.5 s when the keyboard had pushed the form up, because the focused field was no longer where it was tapped. Both waits now end as soon as the tapped field has focus; a field that kept focus because the tap did nothing is still not typed into. Nine login and checkout flows on a Samsung M16 went from 118 s to 97 s. The DEBUG log also shows where `launchApp` and `waitForAnimationToEnd` spend their time.
+
 **Android: adb calls time out instead of hanging the run.** A call to adb that never answered (a device dropping off USB, a stuck `adbd`) hung the whole run. Calls now stop after 60 s with an error naming the adb command; installs, push and pull get 10 minutes. The two adb calls made while picking a device (`adb devices`, `get-state`) stop after 30 s.
 
 **DeviceLab iOS: `all: allow` and `all: deny` also set each permission by name.** A simulator on iOS 27 stores `all` without applying it: the app still reads every permission as not asked, so it prompts (and `all: deny` denied nothing). The named calls go out together with `all`, so a launch waits no longer; a permission the simulator refuses is skipped. `all: unset` is unchanged.

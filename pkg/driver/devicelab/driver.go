@@ -143,6 +143,9 @@ type Driver struct {
 	// The element the last step tapped, while the next inputText may be
 	// meant for it (nil after any other step)
 	lastTapped *core.ElementInfo
+	// lastTappedSel is the selector of that tap, to read where the element
+	// is now when the keyboard has moved it.
+	lastTappedSel *flow.Selector
 
 	// Permissions each app declares, read once per run (nil: unreadable)
 	declaredPerms map[string]map[string]bool
@@ -718,6 +721,14 @@ func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 	default:
 		d.lastStepWasInput = false
 	}
+	d.lastTapped, d.lastTappedSel = nil, nil
+	if tap, ok := step.(*flow.TapOnStep); ok && result.Success && result.Element != nil && result.Element.Bounds.Width > 0 {
+		tapped := *result.Element
+		d.lastTapped = &tapped
+		if sel := tap.Selector; !sel.IsEmpty() {
+			d.lastTappedSel = &sel
+		}
+	}
 	if watchTap && result.Success {
 		d.waitForTapChange(beforeTap)
 	}
@@ -739,12 +750,6 @@ func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 			d.swipeUnsettled = false
 		}
 	}
-	d.lastTapped = nil
-	if _, ok := step.(*flow.TapOnStep); ok && result.Success && result.Element != nil && result.Element.Bounds.Width > 0 {
-		tapped := *result.Element
-		d.lastTapped = &tapped
-	}
-
 	result.Duration = time.Since(start)
 	return result
 }

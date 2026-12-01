@@ -1027,18 +1027,43 @@ func (d *Driver) waitForTypingTarget() core.Element {
 	return d.waitForFocused(focusWaitForTyping)
 }
 
-// waitForFocusOn waits for a focused field that lies on the tapped bounds.
+// waitForFocusOn waits for a focused field that lies on the tapped bounds, or
+// on the tapped element where it is now: the keyboard coming up pushes a form
+// up, the field that took focus is then no longer where it was tapped, and the
+// whole wait was spent on every first field of a form.
 func (d *Driver) waitForFocusOn(tapped core.Bounds, wait time.Duration) core.Element {
 	deadline := time.Now().Add(wait)
 	for {
-		if focused, err := d.findFocused(); err == nil && focused != nil && focusIsOn(focused.Info(), tapped) {
-			return focused
+		if focused, err := d.findFocused(); err == nil && focused != nil {
+			if focusIsOn(focused.Info(), tapped) {
+				return focused
+			}
+			if now, moved := d.tappedBoundsNow(tapped); moved && focusIsOn(focused.Info(), now) {
+				logger.Debug("[devicelab] inputText: the tapped field moved from y=%d to y=%d and has focus", tapped.Y, now.Y)
+				return focused
+			}
 		}
 		if !time.Now().Before(deadline) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// tappedBoundsNow reads the screen for the element the last tap aimed at, by
+// the tap's own selector, and reports its bounds when they differ from the
+// ones it was tapped at. A field that kept focus because the tap did nothing
+// (#189) is not the element the selector finds, wherever that element is now.
+func (d *Driver) tappedBoundsNow(tapped core.Bounds) (core.Bounds, bool) {
+	sel := d.lastTappedSel
+	if sel == nil || sel.HasRelativeSelector() || sel.CSS != "" {
+		return core.Bounds{}, false
+	}
+	info, err := d.findElementByPageSourceOnceInternal(*sel)
+	if err != nil || info.Bounds == tapped || core.ZeroArea(info.Bounds) {
+		return core.Bounds{}, false
+	}
+	return info.Bounds, true
 }
 
 // focusIsOn reports whether a focused field is the tapped element or lies
@@ -2204,9 +2229,28 @@ func (d *Driver) waitForTapChange(before uint64) {
 		if h, err := d.client.TreeHash(); err != nil || h != before {
 			return
 		}
+		if d.tappedFieldHasFocus() {
+			logger.Debug("[devicelab] tap: the tapped field has focus after %v", time.Since(start).Round(time.Millisecond))
+			return
+		}
 		time.Sleep(tapChangePoll)
 	}
 	logger.Debug("[devicelab] tap: screen unchanged after %v", time.Since(start).Round(time.Millisecond))
+}
+
+// tappedFieldHasFocus reports whether the element just tapped is the focused
+// field: the tap has then done all a tap on a field does, and a tree in which
+// only the focus moved reads the same as before, so the full tapChangeWait
+// went on every field tapped while the keyboard was already up. Only a field
+// with the very bounds that were tapped counts: a button inside a focused
+// field (a clear icon) still waits for its change.
+func (d *Driver) tappedFieldHasFocus() bool {
+	tapped := d.lastTapped
+	if tapped == nil || core.ZeroArea(tapped.Bounds) || (d.webView != nil && d.webView.isConnected()) {
+		return false
+	}
+	focused, err := d.findFocused()
+	return err == nil && focused != nil && focused.Info().Bounds == tapped.Bounds
 }
 
 func durationFromEnvMs(name string, def time.Duration) time.Duration {
@@ -2296,9 +2340,14 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 	// reported as this flow's.
 	d.clearExitHistory(appID)
 
+	// Where a launch's time goes, in the DEBUG log.
+	phase := newPhaseTimer()
+	defer func() { logger.Debug("[devicelab] launchApp %s: %s", appID, phase.String()) }()
+
 	// 1. Clear state or force-stop via RPC (no USB round-trips)
 	if step.ClearState {
 		d.stopBeforeClear(appID)
+		phase.mark("stop before clear")
 		if err := d.client.ClearAppData(appID); err != nil {
 			// RPC failed — fall back to shell
 			logger.Warn("launchApp: RPC clearAppData failed for %s: %v — falling back to shell", appID, err)
@@ -2306,7 +2355,9 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 				return errorResult(shellErr, fmt.Sprintf("launchApp: failed to clear app state for '%s' — is the app installed?", appID))
 			}
 		}
+		phase.mark("clear data")
 		d.waitForTaskRemoved(appID)
+		phase.mark("wait for task removed")
 	} else if step.StopApp == nil || *step.StopApp {
 		if err := d.client.ForceStop(appID); err != nil {
 			logger.Warn("launchApp: RPC forceStop failed for %s: %v — falling back to shell", appID, err)
@@ -2314,6 +2365,10 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 				logger.Warn("failed to force-stop app %s: %v", appID, shellErr)
 			}
 		}
+	}
+
+	if !step.ClearState {
+		phase.mark("stop")
 	}
 
 	// 2. Permissions via RPC
@@ -2339,6 +2394,8 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 		}
 	}
 
+	phase.mark("permissions")
+
 	// 3. Launch via RPC
 	var arguments map[string]interface{}
 	if len(step.Arguments) > 0 {
@@ -2347,11 +2404,31 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 	if err := d.client.LaunchApp(appID, arguments); err != nil {
 		// RPC launch failed — fall back to shell
 		logger.Warn("launchApp: RPC launch failed for %s: %v — falling back to shell", appID, err)
-		return d.launchAppViaShell(appID, arguments)
+		res := d.launchAppViaShell(appID, arguments)
+		phase.mark("launch (shell)")
+		return res
 	}
+	phase.mark("launch")
 
 	return successResult(fmt.Sprintf("Launched app: %s", appID), nil)
 }
+
+// phaseTimer records how long each part of a step took.
+type phaseTimer struct {
+	last  time.Time
+	parts []string
+}
+
+func newPhaseTimer() *phaseTimer { return &phaseTimer{last: time.Now()} }
+
+// mark closes the part that ran since the last mark.
+func (p *phaseTimer) mark(name string) {
+	now := time.Now()
+	p.parts = append(p.parts, fmt.Sprintf("%s %v", name, now.Sub(p.last).Round(time.Millisecond)))
+	p.last = now
+}
+
+func (p *phaseTimer) String() string { return strings.Join(p.parts, ", ") }
 
 // declaredOf keeps the permissions in perms that appID declares, as Maestro
 // grants "all" from the app's manifest. Undeclared ones cannot be granted
@@ -3313,7 +3390,16 @@ func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *co
 
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	start := time.Now()
+	// Where the step's time goes, in the DEBUG log.
+	var shots, compare time.Duration
+	rounds := 0
+	defer func() {
+		logger.Debug("[devicelab] waitForAnimationToEnd: %d round(s) in %v: screenshots %v, compare %v",
+			rounds, time.Since(start).Round(time.Millisecond), shots.Round(time.Millisecond), compare.Round(time.Millisecond))
+	}()
 	for time.Now().Before(deadline) {
+		rounds++
+		t := time.Now()
 		prev, err := d.client.Screenshot()
 		if err != nil {
 			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
@@ -3322,7 +3408,10 @@ func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *co
 		if err != nil {
 			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
 		}
+		shots += time.Since(t)
+		t = time.Now()
 		diff := core.ImageDifference(prev, curr)
+		compare += time.Since(t)
 		if diff <= threshold {
 			elapsed := time.Since(start)
 			return successResult(fmt.Sprintf("Animation ended (%.1f%% diff, %dms)", diff*100, elapsed.Milliseconds()), nil)
