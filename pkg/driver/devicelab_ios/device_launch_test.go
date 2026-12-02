@@ -65,7 +65,7 @@ func decodeXctestrun(t *testing.T, raw []byte) map[string]interface{} {
 }
 
 func TestRenderDeviceXctestrunInjectsPort(t *testing.T) {
-	out, err := renderDeviceXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
+	out, err := renderXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestRenderDeviceXctestrunInjectsPort(t *testing.T) {
 }
 
 func TestRenderDeviceXctestrunCustomBundleID(t *testing.T) {
-	out, err := renderDeviceXctestrun([]byte(sampleXctestrun), 22100, agentBundleIDs("com.jane.agent"))
+	out, err := renderXctestrun([]byte(sampleXctestrun), 22100, agentBundleIDs("com.jane.agent"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,11 +109,11 @@ func TestRenderDeviceXctestrunCustomBundleID(t *testing.T) {
 }
 
 func TestRenderDeviceXctestrunRejectsBadInput(t *testing.T) {
-	if _, err := renderDeviceXctestrun([]byte("junk"), 1, agentBundleIDs("")); err == nil {
+	if _, err := renderXctestrun([]byte("junk"), 1, agentBundleIDs("")); err == nil {
 		t.Error("garbage should not render")
 	}
 	empty := `<plist version="1.0"><dict><key>__xctestrun_metadata__</key><dict/></dict></plist>`
-	if _, err := renderDeviceXctestrun([]byte(empty), 1, agentBundleIDs("")); err == nil {
+	if _, err := renderXctestrun([]byte(empty), 1, agentBundleIDs("")); err == nil {
 		t.Error("an xctestrun without a test target should be rejected")
 	}
 }
@@ -146,7 +146,7 @@ func TestBundledDeviceXctestrunRenders(t *testing.T) {
 	if err != nil {
 		t.Skip("no bundled device agent in this checkout")
 	}
-	out, err := renderDeviceXctestrun(raw, 22444, agentBundleIDs(""))
+	out, err := renderXctestrun(raw, 22444, agentBundleIDs(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestDeviceLaunchAppStopAppFalseActivatesRunningApp(t *testing.T) {
 }
 
 func TestRenderDeviceXctestrunStopsScreenRecording(t *testing.T) {
-	out, err := renderDeviceXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
+	out, err := renderXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
 	if err != nil {
 		t.Fatal(err)
 	}
