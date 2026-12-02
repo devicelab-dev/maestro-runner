@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **DeviceLab Android: a step right after leaving Chrome looks in the app, not on the dead CDP connection.** When the app opened Chrome and the flow went back to the app, the runner could notice Chrome's DevTools socket only after the Back, take the next step into browser mode and lose the socket at once. `tapOn`, `inputText` and `eraseText` then kept polling the closed connection until the timeout (`Element not found: CDP connection dead`) while the element was on the app's screen. They now go back to the app's lookup, in the time the step has left. While the browser socket is still there they stay on CDP as before.
 
+**DeviceLab Android: in Chrome, `assertVisible`, `assertNotVisible`, `tapOn` and the other finds also see Chrome's own UI.** With Chrome in front every find went to the page over CDP, so the address bar (`com.android.chrome:id/url_bar`), the tab switcher and the menu were never found: `assertVisible` on the address bar failed on every page. A text or id selector the page does not hold is now looked up on the screen, outside the `android.webkit.WebView` that holds the page, so a page text is not matched twice. `assertNotVisible` passes only when the element is gone from both. CSS, relative and index selectors stay on the page.
+
 **`appId: ${X}` can use an `X` from the flow's own `env:`.** The appId was expanded before the flow's `env:` was applied, so it read "undefined"; only `-e` worked.
 
 **Android: adb calls time out instead of hanging the run.** A call to adb that never answered (a device dropping off USB, a stuck `adbd`) hung the whole run. Calls now stop after 60 s with an error naming the adb command; installs, push and pull get 10 minutes.
