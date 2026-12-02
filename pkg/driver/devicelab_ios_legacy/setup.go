@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"howett.net/plist"
+
 	"github.com/devicelab-dev/maestro-runner/pkg/simulator"
 )
 
@@ -343,6 +345,9 @@ func startOnce(ctx context.Context, opts SetupOptions, xctestrun, logPath string
 	if err := injectPortIntoXctestrun(simXctestrun, port); err != nil {
 		return nil, nil, fmt.Errorf("inject port: %w", err)
 	}
+	if err := setCaptureSettings(simXctestrun); err != nil {
+		return nil, nil, fmt.Errorf("prepare xctestrun: %w", err)
+	}
 
 	// Pin arch in the destination string. On Xcode 26 + iOS 26 simulators,
 	// xcodebuild's destination resolver returns BOTH arm64 and x86_64
@@ -515,6 +520,55 @@ func injectPortIntoXctestrun(path string, port int) error {
 		return fmt.Errorf("PlistBuddy set: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// captureSettings are written into the xctestrun the runner starts from. The
+// runner is one UI test that never ends on its own, so with Xcode's defaults
+// (a screen recording of the test, attachments kept until the test succeeds)
+// the recording is never cleaned up and piles up as the test's data.
+// Screenshots instead of a recording, and no kept attachments, stop that.
+var captureSettings = map[string]string{
+	"PreferredScreenCaptureFormat": "screenshots",
+	"SystemAttachmentLifetime":     "keepNever",
+	"UserAttachmentLifetime":       "keepNever",
+}
+
+// setCaptureSettings sets captureSettings in every test target of the
+// xctestrun at path.
+func setCaptureSettings(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc map[string]interface{}
+	format, err := plist.Unmarshal(raw, &doc)
+	if err != nil {
+		return fmt.Errorf("bad xctestrun: %w", err)
+	}
+	targets := 0
+	configs, _ := doc["TestConfigurations"].([]interface{})
+	for _, c := range configs {
+		config, _ := c.(map[string]interface{})
+		list, _ := config["TestTargets"].([]interface{})
+		for _, t := range list {
+			target, ok := t.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			targets++
+			for key, value := range captureSettings {
+				target[key] = value
+			}
+		}
+	}
+	if targets == 0 {
+		return fmt.Errorf("xctestrun has no test target")
+	}
+	out, err := plist.MarshalIndent(doc, format, "\t")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o644)
 }
 
 // resetSimulator shuts down then boots the given simulator. Used between

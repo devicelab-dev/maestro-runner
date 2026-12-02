@@ -490,8 +490,9 @@ func keepPreviousLog(path string, keep int) {
 }
 
 // xctestrunFor writes a copy of agent.xctestrun next to the apps with the
-// port and token set, one per port so parallel simulators never share a
-// file. It holds the token, so only this user may read it.
+// port, the capture settings and the token set, one per port so parallel
+// simulators never share a file. It holds the token, so only this user may
+// read it.
 func (a *Agent) xctestrunFor(port int) (string, error) {
 	src := filepath.Join(a.opts.Dir, "agent.xctestrun")
 	dst := filepath.Join(a.opts.Dir, fmt.Sprintf("agent-%d.xctestrun", port))
@@ -499,31 +500,15 @@ func (a *Agent) xctestrunFor(port int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", src, err)
 	}
-	if err := os.WriteFile(dst, raw, 0o600); err != nil {
+	out, err := renderXctestrun(raw, port, agentBundleIDs(""))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", src, err)
+	}
+	if err := os.WriteFile(dst, out, 0o600); err != nil {
 		return "", err
 	}
-	if err := os.Chmod(dst, 0o600); err != nil {
-		return "", err
-	}
-	for _, key := range []string{"EnvironmentVariables", "TestingEnvironmentVariables"} {
-		path := fmt.Sprintf("%s.%s.DL_AGENT_PORT", testTargetName, key)
-		if out, err := exec.Command("plutil", "-replace", path, "-string", strconv.Itoa(port), dst).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("set port in %s: %v: %s", dst, err, strings.TrimSpace(string(out)))
-		}
-		path = fmt.Sprintf("%s.%s.%s", testTargetName, key, snapshotDepthVar)
-		if out, err := exec.Command("plutil", "-replace", path, "-string", agentSnapshotMaxDepth(), dst).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("set snapshot depth in %s: %v: %s", dst, err, strings.TrimSpace(string(out)))
-		}
-		path = fmt.Sprintf("%s.%s.%s", testTargetName, key, agentTokenVar)
-		if out, err := exec.Command("plutil", "-replace", path, "-string", a.token, dst).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("set token in %s: %v: %s", dst, err, strings.TrimSpace(string(out)))
-		}
-	}
-	for key, value := range agentCaptureSettings {
-		path := fmt.Sprintf("%s.%s", testTargetName, key)
-		if out, err := exec.Command("plutil", "-replace", path, "-string", value, dst).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("set %s in %s: %v: %s", key, dst, err, strings.TrimSpace(string(out)))
-		}
+	if err := setXctestrunEnv(dst, map[string]string{agentTokenVar: a.token}); err != nil {
+		return "", fmt.Errorf("set token in %s: %w", dst, err)
 	}
 	return dst, nil
 }

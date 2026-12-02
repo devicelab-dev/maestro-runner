@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"howett.net/plist"
 )
 
 func TestParseXcodeMajor(t *testing.T) {
@@ -176,5 +178,61 @@ func TestSimulatorDestination(t *testing.T) {
 		if got := simulatorDestination(udid, c.goarch, c.major); got != c.want {
 			t.Errorf("simulatorDestination(%s, Xcode %d) = %q, want %q", c.goarch, c.major, got, c.want)
 		}
+	}
+}
+
+func TestSetCaptureSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Runner.xctestrun")
+	built := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>TestConfigurations</key><array><dict>
+<key>Name</key><string>Test Scheme Action</string>
+<key>TestTargets</key><array><dict>
+<key>BlueprintName</key><string>DevicelabIOSRunnerUITests</string>
+<key>PreferredScreenCaptureFormat</key><string>screenRecording</string>
+<key>SystemAttachmentLifetime</key><string>deleteOnSuccess</string>
+<key>EnvironmentVariables</key><dict><key>DEVICELAB_IOS_RUNNER_PORT</key><string>22087</string></dict>
+</dict></array>
+</dict></array>
+<key>__xctestrun_metadata__</key><dict><key>FormatVersion</key><integer>2</integer></dict>
+</dict></plist>`
+	if err := os.WriteFile(path, []byte(built), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := setCaptureSettings(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	var doc map[string]interface{}
+	if _, err := plist.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	target := doc["TestConfigurations"].([]interface{})[0].(map[string]interface{})["TestTargets"].([]interface{})[0].(map[string]interface{})
+	for key, want := range captureSettings {
+		if got := target[key]; got != want {
+			t.Errorf("%s = %v, want %s", key, got, want)
+		}
+	}
+	// What was there stays: the port, the target's name, the format version.
+	if env := target["EnvironmentVariables"].(map[string]interface{}); env["DEVICELAB_IOS_RUNNER_PORT"] != "22087" || target["BlueprintName"] != "DevicelabIOSRunnerUITests" {
+		t.Errorf("target = %v", target)
+	}
+	if v := doc["__xctestrun_metadata__"].(map[string]interface{})["FormatVersion"]; v != uint64(2) {
+		t.Errorf("FormatVersion = %v (%T)", v, v)
+	}
+
+	for name, content := range map[string]string{
+		"not a plist": "plist",
+		"no target":   `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>TestConfigurations</key><array/></dict></plist>`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := setCaptureSettings(path); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if err := setCaptureSettings(filepath.Join(t.TempDir(), "missing.xctestrun")); err == nil {
+		t.Error("a missing xctestrun: no error")
 	}
 }
