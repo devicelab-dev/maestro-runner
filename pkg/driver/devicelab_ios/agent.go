@@ -31,6 +31,21 @@ const (
 	testTargetName = "DevicelabIOSAgentUITests"
 )
 
+// agentCaptureSettings are written into every xctestrun the agent runs from.
+// The agent is one UI test that never ends on its own: it waits for commands
+// until the run stops it. With Xcode's defaults (a screen recording of the
+// test, attachments kept until the test succeeds), the recording and the
+// attachments are never cleaned up and pile up on the device as System Data,
+// around 150 MB per minute of testing on an iPhone, until installs fail with
+// "No space left on device". Screenshots instead of a recording, and no kept
+// attachments, stop that; the agent takes its own screenshots on request and
+// needs neither.
+var agentCaptureSettings = map[string]string{
+	"PreferredScreenCaptureFormat": "screenshots",
+	"SystemAttachmentLifetime":     "keepNever",
+	"UserAttachmentLifetime":       "keepNever",
+}
+
 // Launch modes.
 const (
 	ModeAuto       = "auto"       // simctl launch, xcodebuild if it does not come up
@@ -502,6 +517,12 @@ func (a *Agent) xctestrunFor(port int) (string, error) {
 		path = fmt.Sprintf("%s.%s.%s", testTargetName, key, agentTokenVar)
 		if out, err := exec.Command("plutil", "-replace", path, "-string", a.token, dst).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("set token in %s: %v: %s", dst, err, strings.TrimSpace(string(out)))
+		}
+	}
+	for key, value := range agentCaptureSettings {
+		path := fmt.Sprintf("%s.%s", testTargetName, key)
+		if out, err := exec.Command("plutil", "-replace", path, "-string", value, dst).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("set %s in %s: %v: %s", key, dst, err, strings.TrimSpace(string(out)))
 		}
 	}
 	return dst, nil
