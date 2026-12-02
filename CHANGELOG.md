@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Android: adb calls time out instead of hanging the run.** A call to adb that never answered (a device dropping off USB, a stuck `adbd`) hung the whole run. Calls now stop after 60 s with an error naming the adb command; installs, push and pull get 10 minutes.
 
+**DeviceLab iOS: tapping a notification banner on the home screen opens it ([#292](https://github.com/devicelab-dev/maestro-runner/issues/292)).** A tap near the top of the screen first swiped a notification banner away, so a banner sliding in over the app did not swallow a tap meant for the element under it. With the app closed that also removed the banner a flow was tapping: `tapOn: "<notification text>"` passed, the banner was gone and the tap landed on the home screen. On the home screen the banner now stays and takes the tap. With an app in front it is still cleared, as before.
+
 **DeviceLab iOS: back-to-back airplane mode steps each bring the app back ([#252](https://github.com/devicelab-dev/maestro-runner/issues/252)).** The next step started while Settings was still in front, so only the first toggle returned to the app. The step now waits up to 3 s for the app to be in front again. An airplane mode step's outcome ("already enabled", …) now shows in the console and the reports.
 
 ## [1.1.31] - 2026-11-11
