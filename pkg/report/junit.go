@@ -273,7 +273,7 @@ func junitAttachments(entry *FlowEntry, detail *FlowDetail) []string {
 	}
 	var atts []string
 	if entry.Status == StatusFailed {
-		if cmd := findFailedCommand(detail.Commands); cmd != nil && cmd.Artifacts.ScreenshotAfter != "" {
+		if cmd := findFailedCommand(detail.CommandsWithHooks()); cmd != nil && cmd.Artifacts.ScreenshotAfter != "" {
 			atts = append(atts, cmd.Artifacts.ScreenshotAfter)
 		}
 	}
@@ -298,7 +298,7 @@ func resolveFailure(entry *FlowEntry, detail *FlowDetail) (failureType, body str
 		return "TestError", ""
 	}
 
-	cmd := findFailedCommand(detail.Commands)
+	cmd := findFailedCommand(detail.CommandsWithHooks())
 	if cmd == nil {
 		return "TestError", ""
 	}
