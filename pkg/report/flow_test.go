@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -758,5 +759,40 @@ func TestFlowWriter_CommandMessage_WhileTheTimerWrites(t *testing.T) {
 	}
 	if d.Commands[2].Message != "Airplane mode already enabled" {
 		t.Errorf("message = %q", d.Commands[2].Message)
+	}
+}
+
+func TestFlowWriter_SetHookCommands(t *testing.T) {
+	fw, iw, tmpDir := createTestFlowWriter(t)
+	defer iw.Close()
+
+	fw.Start()
+	fw.SetHookCommands(HookOnFlowStart, []Command{{Type: "tapOn", Status: StatusFailed, Error: &Error{Message: "not found"}}})
+	fw.SetHookCommands(HookOnFlowComplete, []Command{{Type: "stopApp", Status: StatusPassed}})
+	fw.SetHookCommands("onSomethingElse", []Command{{Type: "back"}})
+	fw.SkipRemainingCommands(0)
+	fw.End(StatusFailed, "onFlowStart failed: not found")
+
+	raw, err := os.ReadFile(filepath.Join(tmpDir, "flows", "flow-000.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail FlowDetail
+	if err := json.Unmarshal(raw, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.OnFlowStart) != 1 || detail.OnFlowStart[0].Error == nil || detail.OnFlowStart[0].Error.Message != "not found" {
+		t.Errorf("onFlowStart = %+v, want the failed tap with its error", detail.OnFlowStart)
+	}
+	if len(detail.OnFlowComplete) != 1 || detail.OnFlowComplete[0].Type != "stopApp" {
+		t.Errorf("onFlowComplete = %+v, want the stopApp", detail.OnFlowComplete)
+	}
+	if len(detail.Commands) != 3 {
+		t.Fatalf("commands = %d, want the flow's own three", len(detail.Commands))
+	}
+	for i, cmd := range detail.Commands {
+		if cmd.Status != StatusSkipped {
+			t.Errorf("command %d status = %q, want skipped", i, cmd.Status)
+		}
 	}
 }

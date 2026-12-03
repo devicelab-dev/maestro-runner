@@ -1750,7 +1750,12 @@ const htmlTemplate = `<!DOCTYPE html>
             }
 
             // Commands - compact format with sub-commands support
-            document.getElementById('command-list').innerHTML = renderCommands(flow.commands, flowIndex, 0);
+            // A hook's steps are one group around the flow's own commands, so a
+            // flow that failed in onFlowStart shows the step that failed.
+            document.getElementById('command-list').innerHTML =
+                renderHook('onFlowStart', flow.onFlowStart, flowIndex) +
+                renderCommands(flow.commands, flowIndex, 0) +
+                renderHook('onFlowComplete', flow.onFlowComplete, flowIndex);
 
             // Browser console / page errors (web flows only — empty for mobile)
             document.getElementById('console-logs').innerHTML = renderConsoleLogs(flow.consoleLogs);
@@ -1847,6 +1852,16 @@ const htmlTemplate = `<!DOCTYPE html>
                 html += renderCommand(cmd, flowIndex, i, depth);
             });
             return html;
+        }
+
+        // renderHook draws a hook's steps as one command with sub-commands:
+        // failed when a step failed, lasting as long as its steps together.
+        function renderHook(name, steps, flowIndex) {
+            if (!steps || steps.length === 0) return '';
+            const failed = steps.some(c => c.status === 'failed');
+            const duration = steps.reduce((sum, c) => sum + (c.duration || 0), 0);
+            return renderCommand({type: name, yaml: name, status: failed ? 'failed' : 'passed', duration: duration, subCommands: steps},
+                flowIndex, name, 0);
         }
 
         function renderCommand(cmd, flowIndex, index, depth) {

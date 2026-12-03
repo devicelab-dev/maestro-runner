@@ -932,3 +932,66 @@ func TestHTMLShowsAttempts(t *testing.T) {
 		t.Error("attempts badge missing")
 	}
 }
+
+// A flow that failed in onFlowStart: the hook's steps, the error and the
+// screenshot are in the page's data, and the page draws the hook groups.
+func TestGenerateHTML_RendersHookCommands(t *testing.T) {
+	tmpDir := t.TempDir()
+	now := time.Now()
+	duration := int64(500)
+	errMsg := `onFlowStart failed: text="Cancel" is still visible`
+	index := &Index{
+		Version: "1.0.0", Status: StatusFailed, StartTime: now, LastUpdated: now,
+		Device:        Device{ID: "d", Name: "iPhone", Platform: "ios"},
+		App:           App{ID: "test"},
+		MaestroRunner: RunnerInfo{Version: "0.1.0", Driver: "devicelab"},
+		Summary:       Summary{Total: 1, Failed: 1},
+		Flows: []FlowEntry{{
+			Index: 0, ID: "flow-000", Name: "Hook Test",
+			SourceFile: "flows/hook.yaml", DataFile: "flows/flow-000.json",
+			AssetsDir: "assets/flow-000", Status: StatusFailed, Duration: &duration, Error: &errMsg,
+			Commands: CommandSummary{Total: 1, Skipped: 1},
+		}},
+	}
+	flowDetail := FlowDetail{
+		ID: "flow-000", Name: "Hook Test", SourceFile: "flows/hook.yaml", StartTime: now, Duration: &duration,
+		Commands: []Command{{ID: "cmd-000", Type: "runFlow", Status: StatusSkipped}},
+		OnFlowStart: []Command{{
+			ID: "sub-0", Type: "extendedWaitUntil", Status: StatusFailed, Duration: &duration,
+			Error:     &Error{Type: "timeout", Message: `text="Cancel" is still visible`},
+			Artifacts: CommandArtifacts{ScreenshotAfter: "assets/flow-000/nested-000-after.png"},
+		}},
+		OnFlowComplete: []Command{{ID: "sub-0", Type: "stopApp", Status: StatusPassed, Duration: &duration}},
+	}
+	if err := os.MkdirAll(filepath.Join(tmpDir, "flows"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicWriteJSON(filepath.Join(tmpDir, "report.json"), index); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicWriteJSON(filepath.Join(tmpDir, "flows", "flow-000.json"), flowDetail); err != nil {
+		t.Fatal(err)
+	}
+	outputPath := filepath.Join(tmpDir, "report.html")
+	if err := GenerateHTML(tmpDir, HTMLConfig{OutputPath: outputPath, Title: "Hook Test"}); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(content)
+	for _, want := range []string{
+		`function renderHook(`,
+		`renderHook('onFlowStart', flow.onFlowStart, flowIndex)`,
+		`renderHook('onFlowComplete', flow.onFlowComplete, flowIndex)`,
+		`"onFlowStart":[`,
+		`"onFlowComplete":[`,
+		`nested-000-after.png`,
+		`is still visible`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML missing %q", want)
+		}
+	}
+}

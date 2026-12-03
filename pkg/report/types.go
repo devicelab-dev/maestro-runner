@@ -178,15 +178,65 @@ type FlowDetail struct {
 	Tags       []string `json:"tags,omitempty"`
 	// Properties are the flow's custom `properties:` map, emitted as JUnit
 	// testcase properties so flows can carry test-tracking ids into CI.
-	Properties  map[string]string `json:"properties,omitempty"`
-	Device      *Device           `json:"device,omitempty"` // Device that ran this flow (for multi-device runs)
-	StartTime   time.Time         `json:"startTime"`
-	EndTime     *time.Time        `json:"endTime,omitempty"`
-	Duration    *int64            `json:"duration,omitempty"` // milliseconds
-	Commands    []Command         `json:"commands"`
-	StepLatency *StepLatency      `json:"stepLatency,omitempty"` // p50/p95/max over this flow's commands
-	Artifacts   FlowArtifacts     `json:"artifacts"`
-	ConsoleLogs []ConsoleLog      `json:"consoleLogs,omitempty"` // Browser console / page errors captured during the flow (web only)
+	Properties map[string]string `json:"properties,omitempty"`
+	Device     *Device           `json:"device,omitempty"` // Device that ran this flow (for multi-device runs)
+	StartTime  time.Time         `json:"startTime"`
+	EndTime    *time.Time        `json:"endTime,omitempty"`
+	Duration   *int64            `json:"duration,omitempty"` // milliseconds
+	Commands   []Command         `json:"commands"`
+	// OnFlowStart and OnFlowComplete are the steps the flow's hooks ran, kept
+	// apart from Commands so the body's commands keep their indexes. Empty
+	// when the flow has no such hook or it did not run.
+	OnFlowStart    []Command     `json:"onFlowStart,omitempty"`
+	OnFlowComplete []Command     `json:"onFlowComplete,omitempty"`
+	StepLatency    *StepLatency  `json:"stepLatency,omitempty"` // p50/p95/max over this flow's commands
+	Artifacts      FlowArtifacts `json:"artifacts"`
+	ConsoleLogs    []ConsoleLog  `json:"consoleLogs,omitempty"` // Browser console / page errors captured during the flow (web only)
+}
+
+// Hook names, as written in a flow's config and as the type of the group
+// CommandsWithHooks puts a hook's steps under.
+const (
+	HookOnFlowStart    = "onFlowStart"
+	HookOnFlowComplete = "onFlowComplete"
+)
+
+// CommandsWithHooks is the flow's commands with each hook's steps as one
+// group command around them: onFlowStart first, onFlowComplete last. The
+// reports that list a flow's steps in order (JUnit, Allure) read this; the
+// flow's JSON keeps the three lists apart.
+func (d *FlowDetail) CommandsWithHooks() []Command {
+	if len(d.OnFlowStart) == 0 && len(d.OnFlowComplete) == 0 {
+		return d.Commands
+	}
+	all := make([]Command, 0, len(d.Commands)+2)
+	if len(d.OnFlowStart) > 0 {
+		all = append(all, hookGroup(HookOnFlowStart, d.OnFlowStart))
+	}
+	all = append(all, d.Commands...)
+	if len(d.OnFlowComplete) > 0 {
+		all = append(all, hookGroup(HookOnFlowComplete, d.OnFlowComplete))
+	}
+	return all
+}
+
+// hookGroup is a hook's steps as one command: failed when a step failed,
+// lasting as long as its steps together.
+func hookGroup(name string, steps []Command) Command {
+	group := Command{ID: name, Type: name, YAML: name, Status: StatusPassed, SubCommands: steps}
+	var total int64
+	for i := range steps {
+		if steps[i].Status == StatusFailed {
+			group.Status = StatusFailed
+		}
+		if steps[i].Duration != nil {
+			total += *steps[i].Duration
+		}
+	}
+	group.StartTime = steps[0].StartTime
+	group.EndTime = steps[len(steps)-1].EndTime
+	group.Duration = &total
+	return group
 }
 
 // ConsoleLog represents a single browser console message or uncaught JS

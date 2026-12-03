@@ -58,3 +58,40 @@ func TestAppVersionLabel(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandsWithHooks(t *testing.T) {
+	ms := func(n int64) *int64 { return &n }
+	body := []Command{{ID: "cmd-000", Type: "tapOn", Status: StatusSkipped}}
+	detail := FlowDetail{Commands: body}
+	if got := detail.CommandsWithHooks(); len(got) != 1 || got[0].ID != "cmd-000" {
+		t.Fatalf("without hooks = %+v, want the commands as they are", got)
+	}
+
+	detail.OnFlowStart = []Command{
+		{Type: "launchApp", Status: StatusPassed, Duration: ms(300)},
+		{Type: "tapOn", Status: StatusFailed, Duration: ms(200), Artifacts: CommandArtifacts{ScreenshotAfter: "assets/flow-000/nested-000-after.png"}},
+	}
+	detail.OnFlowComplete = []Command{{Type: "stopApp", Status: StatusPassed, Duration: ms(50)}}
+	got := detail.CommandsWithHooks()
+	if len(got) != 3 || got[0].Type != HookOnFlowStart || got[1].ID != "cmd-000" || got[2].Type != HookOnFlowComplete {
+		t.Fatalf("with hooks = %+v, want onFlowStart, the body, onFlowComplete", got)
+	}
+	if got[0].Status != StatusFailed || *got[0].Duration != 500 || len(got[0].SubCommands) != 2 {
+		t.Errorf("onFlowStart group = %+v, want failed, 500ms, two steps", got[0])
+	}
+	if got[2].Status != StatusPassed || *got[2].Duration != 50 {
+		t.Errorf("onFlowComplete group = %+v, want passed, 50ms", got[2])
+	}
+	if len(detail.Commands) != 1 {
+		t.Errorf("the flow's own commands changed: %+v", detail.Commands)
+	}
+	// The failed hook step is what JUnit names and attaches.
+	failed := findFailedCommand(got)
+	if failed == nil || failed.Type != "tapOn" || failed.Artifacts.ScreenshotAfter == "" {
+		t.Errorf("failed command = %+v, want the hook's tapOn with its screenshot", failed)
+	}
+	atts := junitAttachments(&FlowEntry{Status: StatusFailed}, &detail)
+	if len(atts) != 1 || atts[0] != "assets/flow-000/nested-000-after.png" {
+		t.Errorf("JUnit attachments = %v, want the hook step's screenshot", atts)
+	}
+}

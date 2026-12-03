@@ -172,8 +172,8 @@ func buildAllureResult(entry *FlowEntry, detail *FlowDetail, index *Index, flowI
 	var steps []AllureStep
 	var attachments []AllureAttachment
 	if detail != nil {
-		steps = buildAllureSteps(detail.Commands)
-		attachments = collectAttachments(detail.Commands)
+		steps = buildAllureSteps(detail.CommandsWithHooks())
+		attachments = collectAttachments(detail.CommandsWithHooks())
 	}
 
 	return AllureResult{
@@ -297,7 +297,7 @@ func allureAttachmentName(source string) string {
 // copyAllureAttachments copies screenshot files from assets subdirs into allure-results/ flat.
 func copyAllureAttachments(reportDir, allureDir string, flows []FlowDetail) {
 	for _, flow := range flows {
-		copyCommandAttachments(reportDir, allureDir, flow.Commands)
+		copyCommandAttachments(reportDir, allureDir, flow.CommandsWithHooks())
 	}
 }
 
