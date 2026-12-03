@@ -1720,10 +1720,11 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector) (*core.ElementInfo, 
 	clickableElem := GetClickableElement(selected)
 
 	return &core.ElementInfo{
-		Text:    selected.Text,
-		Bounds:  clickableElem.Bounds,
-		Enabled: selected.Enabled,
-		Visible: selected.Displayed,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
+		Bounds:             clickableElem.Bounds,
+		Enabled:            selected.Enabled,
+		Visible:            selected.Displayed,
 	}, nil
 }
 
@@ -1804,10 +1805,11 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 	clickableElem := GetClickableElement(selected)
 
 	info := &core.ElementInfo{
-		Text:    selected.Text,
-		Bounds:  clickableElem.Bounds,
-		Enabled: selected.Enabled,
-		Visible: selected.Displayed,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
+		Bounds:             clickableElem.Bounds,
+		Enabled:            selected.Enabled,
+		Visible:            selected.Displayed,
 	}
 
 	return nil, info, nil
@@ -1844,7 +1846,8 @@ func (d *Driver) findElementByPageSourceOnce(sel flow.Selector) (*uiautomator2.E
 	clickableElem := GetClickableElement(selected)
 
 	info := &core.ElementInfo{
-		Text: selected.Text,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
 		Bounds: core.Bounds{
 			X:      clickableElem.Bounds.X,
 			Y:      clickableElem.Bounds.Y,
@@ -1905,7 +1908,8 @@ func (d *Driver) findElementByPageSourceOnceInternal(sel flow.Selector) (*core.E
 	clickableElem := GetClickableElement(selected)
 
 	return &core.ElementInfo{
-		Text: selected.Text,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
 		Bounds: core.Bounds{
 			X:      clickableElem.Bounds.X,
 			Y:      clickableElem.Bounds.Y,
@@ -2222,10 +2226,11 @@ func (d *Driver) findVisibleOnce(sel flow.Selector) (*core.ElementInfo, error) {
 		}
 		c := GetClickableElement(e)
 		return &core.ElementInfo{
-			Text:    e.Text,
-			Bounds:  core.Bounds{X: c.Bounds.X, Y: c.Bounds.Y, Width: c.Bounds.Width, Height: c.Bounds.Height},
-			Enabled: e.Enabled,
-			Visible: true,
+			Text:               e.Text,
+			AccessibilityLabel: e.ContentDesc,
+			Bounds:             core.Bounds{X: c.Bounds.X, Y: c.Bounds.Y, Width: c.Bounds.Width, Height: c.Bounds.Height},
+			Enabled:            e.Enabled,
+			Visible:            true,
 		}, nil
 	}
 	return nil, fmt.Errorf("element '%s' not found", sel.Describe())
