@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+**DeviceLab Android: `copyTextFrom` copies the content-desc of an element that has no text.** With an `index` or a relative selector (`below`, `childOf` and the like) the step passed but copied an empty string, so labels that Compose and React Native apps expose only as a content-desc could not be copied. (#300)
+
 **DeviceLab Android: a step right after leaving Chrome looks in the app, not on the dead CDP connection.** When the app opened Chrome and the flow went back to the app, the runner could notice Chrome's DevTools socket only after the Back, take the next step into browser mode and lose the socket at once. `tapOn`, `inputText` and `eraseText` then kept polling the closed connection until the timeout (`Element not found: CDP connection dead`) while the element was on the app's screen. They now go back to the app's lookup, in the time the step has left. While the browser socket is still there they stay on CDP as before.
 
 **`appId: ${X}` can use an `X` from the flow's own `env:`.** The appId was expanded before the flow's `env:` was applied, so it read "undefined"; only `-e` worked.
