@@ -583,14 +583,8 @@ func (d *Driver) resolveGesturePoint(sel flow.Selector, optional bool, stepTimeo
 }
 
 func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
-	wasInput := d.consumeInputFlag()
-
-	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
-		return result
-	}
-
 	// A bare point has no element to be relative to: it is a place on the
-	// screen, as it is for tapOn.
+	// screen, as it is for tapOn, so it returns before the keyboard check.
 	if step.Selector.IsEmpty() && step.Selector.Point != "" {
 		x, y, _, err := d.resolveGesturePoint(step.Selector, step.IsOptional(), step.TimeoutMs)
 		if err != nil {
@@ -600,6 +594,12 @@ func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
 			return errorResult(err, fmt.Sprintf("Failed to double tap at coordinates: %v", err))
 		}
 		return successResult(fmt.Sprintf("Double tapped at (%d, %d)", x, y), nil)
+	}
+
+	wasInput := d.consumeInputFlag()
+
+	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
+		return result
 	}
 
 	_, info, err := d.findElementForTap(step.Selector, step.IsOptional(), step.TimeoutMs)
@@ -623,14 +623,8 @@ func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
 }
 
 func (d *Driver) longPressOn(step *flow.LongPressOnStep) *core.CommandResult {
-	wasInput := d.consumeInputFlag()
-
-	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
-		return result
-	}
-
 	// A bare point has no element to be relative to: it is a place on the
-	// screen, as it is for tapOn.
+	// screen, as it is for tapOn, so it returns before the keyboard check.
 	if step.Selector.IsEmpty() && step.Selector.Point != "" {
 		x, y, _, err := d.resolveGesturePoint(step.Selector, step.IsOptional(), step.TimeoutMs)
 		if err != nil {
@@ -640,6 +634,12 @@ func (d *Driver) longPressOn(step *flow.LongPressOnStep) *core.CommandResult {
 			return errorResult(err, fmt.Sprintf("Failed to long press at coordinates: %v", err))
 		}
 		return successResult(fmt.Sprintf("Long pressed at (%d, %d)", x, y), nil)
+	}
+
+	wasInput := d.consumeInputFlag()
+
+	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
+		return result
 	}
 
 	_, info, err := d.findElementForTap(step.Selector, step.IsOptional(), step.TimeoutMs)

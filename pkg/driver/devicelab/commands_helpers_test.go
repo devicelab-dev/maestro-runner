@@ -2234,6 +2234,48 @@ func TestDoubleTapOn_PointOnlyOutOfRange(t *testing.T) {
 	}
 }
 
+// Right after an inputText a bare point still skips the keyboard check, as
+// tapOn does: there is no element for the keyboard to cover.
+func TestPointOnly_AfterInputSkipsKeyboardCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*Driver) *core.CommandResult
+	}{
+		{"longPressOn", func(d *Driver) *core.CommandResult {
+			return d.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "50%,25%"}})
+		}},
+		{"doubleTapOn", func(d *Driver) *core.CommandResult {
+			return d.doubleTapOn(&flow.DoubleTapOnStep{Selector: flow.Selector{Point: "50%,25%"}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &scriptedClickClient{scriptedClient: &scriptedClient{trackingClient: newTrackingClient()}}
+			shell := &mockShell{out: "mInputShown=true"}
+			driver := New(client, &core.PlatformInfo{ScreenWidth: 1080, ScreenHeight: 2400}, shell)
+			driver.lastStepWasInput = true
+
+			if res := tc.run(driver); !res.Success {
+				t.Fatalf("%s with a bare point after input: %v", tc.name, res.Error)
+			}
+			// The point still needs the screen size (`wm size`); only the
+			// keyboard query and the element lookup are the check.
+			for _, cmd := range shell.commands {
+				if strings.Contains(cmd, "InputMethod") {
+					t.Errorf("no keyboard check expected, got shell %q", cmd)
+				}
+			}
+			if client.findElementCalls != 0 {
+				t.Errorf("no keyboard check expected, got %d element lookups", client.findElementCalls)
+			}
+			// The keyboard check is where the input flag is consumed; tapOn's
+			// bare point leaves it alone too.
+			if !driver.lastStepWasInput {
+				t.Error("bare point went through the keyboard check: input flag was consumed")
+			}
+		})
+	}
+}
+
 // =============================================================================
 // assertVisible — uses findElementFast which calls FindElement
 // =============================================================================
