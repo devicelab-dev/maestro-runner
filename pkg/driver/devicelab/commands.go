@@ -493,6 +493,12 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 	var lastErr error
 	for time.Now().Before(deadline) {
 		d.ensureWebViewConnection()
+		// The browser is gone (back in the app): find there, in the time left.
+		if !d.isBrowserMode() {
+			rest := *step
+			rest.TimeoutMs = msUntil(deadline)
+			return d.tapOn(&rest)
+		}
 		webElem, err := d.webView.findWebOnce(step.Selector)
 		if err == nil {
 			we, ok := webElem.(*WebElement)
@@ -511,6 +517,15 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 		return errorResult(fmt.Errorf("timeout: %w", lastErr), fmt.Sprintf("Element not found: %v", lastErr))
 	}
 	return errorResult(fmt.Errorf("element not found"), "Element not found")
+}
+
+// msUntil is the time left before deadline as a step timeout, at least 1ms so
+// it is not read as "no timeout set".
+func msUntil(deadline time.Time) int {
+	if ms := int(time.Until(deadline) / time.Millisecond); ms > 0 {
+		return ms
+	}
+	return 1
 }
 
 // tapOnPointWithCoords handles point-based tap with either percentage or absolute coordinates.
@@ -1308,6 +1323,12 @@ func (d *Driver) inputTextBrowser(step *flow.InputTextStep, text, unicodeWarning
 		var err error
 		for time.Now().Before(deadline) {
 			d.ensureWebViewConnection()
+			// The browser is gone (back in the app): type there, in the time left.
+			if !d.isBrowserMode() {
+				rest := *step
+				rest.TimeoutMs = msUntil(deadline)
+				return d.inputText(&rest)
+			}
 			if d.webView.isConnected() {
 				webElem, err = d.webView.findWebOnce(step.Selector)
 				if err == nil {
@@ -1334,6 +1355,9 @@ func (d *Driver) inputTextBrowser(step *flow.InputTextStep, text, unicodeWarning
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			d.ensureWebViewConnection()
+			if !d.isBrowserMode() {
+				return d.inputText(step)
+			}
 			if d.webView.isConnected() {
 				break
 			}
@@ -1358,7 +1382,9 @@ func (d *Driver) eraseText(step *flow.EraseTextStep) *core.CommandResult {
 
 	// Browser mode: use CDP keyboard for backspace
 	if d.isBrowserMode() {
-		return d.eraseTextBrowser(chars)
+		if res := d.eraseTextBrowser(chars); res != nil {
+			return res
+		}
 	}
 
 	// Try using Element interface (supports both web and native)
@@ -1399,13 +1425,17 @@ func (d *Driver) eraseText(step *flow.EraseTextStep) *core.CommandResult {
 	return successResult(fmt.Sprintf("Erased %d characters", chars), nil)
 }
 
-// eraseTextBrowser handles eraseText via CDP keyboard backspace presses.
+// eraseTextBrowser handles eraseText via CDP keyboard backspace presses. nil
+// when the browser is gone while waiting for it: the caller erases in the app.
 func (d *Driver) eraseTextBrowser(chars int) *core.CommandResult {
 	// Wait for CDP connection if not yet established
 	if !d.webView.isConnected() {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			d.ensureWebViewConnection()
+			if !d.isBrowserMode() {
+				return nil
+			}
 			if d.webView.isConnected() {
 				break
 			}
