@@ -487,6 +487,11 @@ func boundsTappable(b core.Bounds, screenW, screenH int) bool {
 
 // tapOnBrowser handles tapOn entirely via CDP for Chrome browser mode.
 func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
+	return d.tapOnBrowserWith(step, d.webView.findWebOnce)
+}
+
+// tapOnBrowserWith is tapOnBrowser with the page lookup given.
+func (d *Driver) tapOnBrowserWith(step *flow.TapOnStep, findOnPage func(flow.Selector) (core.Element, error)) *core.CommandResult {
 	timeout := d.calculateTimeout(step.IsOptional(), step.TimeoutMs)
 	deadline := time.Now().Add(timeout)
 
@@ -499,7 +504,7 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 			rest.TimeoutMs = msUntil(deadline)
 			return d.tapOn(&rest)
 		}
-		webElem, err := d.webView.findWebOnce(step.Selector)
+		webElem, err := findOnPage(step.Selector)
 		if err == nil {
 			we, ok := webElem.(*WebElement)
 			if !ok {
@@ -511,11 +516,15 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 			return successResult("Tapped on element", webElem.Info())
 		}
 		lastErr = err
-		// Not on the page: the browser's own UI (address bar, tabs, menus).
-		if info, uiErr := d.findBrowserUIOnce(step.Selector); uiErr == nil {
-			return d.tapBrowserUI(step, info)
-		} else if checksBySnapshot(step.Selector) {
-			lastErr = uiErr
+		// The page answered and does not hold it: the browser's own UI
+		// (address bar, tabs, menus). A page that could not be asked is
+		// waited on.
+		if errors.Is(err, errNotOnPage) {
+			if info, uiErr := d.findBrowserUIOnce(step.Selector); uiErr == nil {
+				return d.tapBrowserUI(step, info)
+			} else if checksBySnapshot(step.Selector) {
+				lastErr = uiErr
+			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -908,10 +917,12 @@ func (d *Driver) assertVisibleBrowser(sel flow.Selector, timeoutMs int) *core.Co
 	return d.waitVisibleInBrowser(sel, timeoutMs, onPage)
 }
 
-// waitVisibleInBrowser passes once onPage sees sel on the page or the screen
-// shows it in the browser's own UI (Chrome's address bar), which the page
-// does not hold. A text or id waits on the page in slices and reads the
-// screen between them; other selectors are the page's alone.
+// waitVisibleInBrowser passes once onPage sees sel on the page or, after the
+// page answered that it does not hold sel, the screen shows it in the
+// browser's own UI (Chrome's address bar). A page that could not be asked
+// (loading) is waited on and the screen is not read. A text or id waits on
+// the page in slices and reads the screen between them; other selectors are
+// the page's alone.
 func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage func(waitMs int) (bool, error)) *core.CommandResult {
 	desc := sel.DescribeQuoted()
 	if !checksBySnapshot(sel) {
@@ -929,8 +940,11 @@ func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage f
 			if seen {
 				return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
 			}
-			if info, uiErr := d.findBrowserUIOnce(sel); uiErr == nil {
-				return successResult(fmt.Sprintf("Element %s is visible (browser UI)", desc), info)
+			// Only a page that answered "not here" lets the screen answer.
+			if err == nil {
+				if info, uiErr := d.findBrowserUIOnce(sel); uiErr == nil {
+					return successResult(fmt.Sprintf("Element %s is visible (browser UI)", desc), info)
+				}
 			}
 			if !time.Now().Before(deadline) {
 				break

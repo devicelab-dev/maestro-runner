@@ -1514,6 +1514,8 @@ func (m *webViewManager) findWebOnceBrowser(sel flow.Selector) (core.Element, er
 	}
 
 	// Try JS helper first — single CDP roundtrip with visibility check.
+	// answered: the helper ran on the page and found nothing.
+	answered := false
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
 	if selectorType != "" {
 		timedPage := page.Timeout(cdpCallTimeout)
@@ -1521,7 +1523,8 @@ func (m *webViewManager) findWebOnceBrowser(sel flow.Selector) (core.Element, er
 			rod.Eval(`(type, value) => window.__maestro.findVisible(type, value)`,
 				selectorType, selectorValue).ByObject(),
 		)
-		if err == nil {
+		answered = err == nil && obj.ObjectID == ""
+		if err == nil && !answered {
 			elem, err := timedPage.ElementFromObject(obj)
 			if err == nil {
 				info := webElementInfo(elem)
@@ -1545,8 +1548,16 @@ func (m *webViewManager) findWebOnceBrowser(sel flow.Selector) (core.Element, er
 		return nil, errConnectionDead
 	}
 
+	if answered {
+		return nil, fmt.Errorf("element '%s' %w (%v)", sel.Describe(), errNotOnPage, err)
+	}
 	return nil, err
 }
+
+// errNotOnPage is findWebOnceBrowser's "the page answered and does not hold
+// the element", apart from a page that could not be asked (loading, a CDP
+// error). Only then may the browser's own UI answer for a selector.
+var errNotOnPage = errors.New("not on the page")
 
 // browserSelectorTypeValue maps a flow.Selector to (type, value) for the
 // browser-side __maestro JS helper. Returns ("", "") for unsupported selectors.
