@@ -8,6 +8,7 @@ import (
 
 	"github.com/devicelab-dev/maestro-runner/pkg/core"
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 // chromeScreen is Chrome with a page open: its own UI (the address bar, the
@@ -298,5 +299,38 @@ func TestWaitGoneInBrowser_UnreadableScreen(t *testing.T) {
 
 	if res := d.waitGoneInBrowser(flow.Selector{ID: "url_bar"}, 300, func(int) bool { return true }); res.Success {
 		t.Error("passed on a screen it could not read")
+	}
+}
+
+// Only a ready page's null is "not here": undefined (still loading or
+// about:blank), an element or an error is not.
+func TestPageSaidNotHere(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		obj  *proto.RuntimeRemoteObject
+		err  error
+		want bool
+	}{
+		{"null", &proto.RuntimeRemoteObject{Type: proto.RuntimeRemoteObjectTypeObject, Subtype: proto.RuntimeRemoteObjectSubtypeNull}, nil, true},
+		{"undefined", &proto.RuntimeRemoteObject{Type: proto.RuntimeRemoteObjectTypeUndefined}, nil, false},
+		{"element", &proto.RuntimeRemoteObject{Type: proto.RuntimeRemoteObjectTypeObject, Subtype: proto.RuntimeRemoteObjectSubtypeNode, ObjectID: "1"}, nil, false},
+		{"error", nil, errors.New("Cannot read properties of undefined (reading 'findVisible')"), false},
+	} {
+		if got := pageSaidNotHere(tc.obj, tc.err); got != tc.want {
+			t.Errorf("%s: pageSaidNotHere = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A page wait that ends unseen on a page still loading does not let Chrome's
+// menu answer for a page id.
+func TestWaitVisibleInBrowser_PageStillLoading(t *testing.T) {
+	d := chromeDriver(&mockDeviceLabClient{})
+	loading := func(waitMs int) (bool, error) {
+		time.Sleep(time.Duration(waitMs) * time.Millisecond)
+		return false, errPageNotReady
+	}
+	if res := d.waitVisibleInBrowser(flow.Selector{ID: "menu_button"}, 700, loading); res.Success {
+		t.Error("id menu_button visible on Chrome's menu while the page was loading")
 	}
 }

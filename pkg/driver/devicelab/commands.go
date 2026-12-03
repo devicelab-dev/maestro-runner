@@ -906,11 +906,14 @@ func (d *Driver) assertVisibleBrowser(sel flow.Selector, timeoutMs int) *core.Co
 	}
 	onPage := func(waitMs int) (bool, error) {
 		result, err := page.Timeout(time.Duration(waitMs+1000) * time.Millisecond).Evaluate(
-			rod.Eval(`(type, value, timeout) => window.__maestro.waitForVisible(type, value, timeout)`,
+			rod.Eval(`async (type, value, timeout) => (await window.__maestro.waitForVisible(type, value, timeout)) || (`+pageReadyJS+` ? false : null)`,
 				selectorType, selectorValue, waitMs).ByPromise(),
 		)
 		if err != nil {
 			return false, err
+		}
+		if result.Value.Nil() {
+			return false, errPageNotReady
 		}
 		return result.Value.Bool(), nil
 	}
