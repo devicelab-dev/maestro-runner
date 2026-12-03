@@ -173,6 +173,9 @@ type Driver struct {
 
 	// CDP state from background push events (nil = not wired)
 	cdpStateFunc func() *core.CDPInfo
+	// pageWait stands in for the page's wait helpers in tests; nil asks the
+	// page over CDP.
+	pageWait func(helper string, sel flow.Selector, waitMs int) (bool, error)
 
 	// WebView CDP connection manager (nil = not wired)
 	webView       *webViewManager
