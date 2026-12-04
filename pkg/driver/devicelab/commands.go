@@ -39,11 +39,13 @@ func unansweredTap(step *flow.TapOnStep, err error) *core.CommandResult {
 
 func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 	// Only the first tap after a launch waits for its target to stay put.
-	afterLaunch := d.launchMayMove && d.settlingOn() && launchStillWindow > 0
-	d.launchMayMove = false
+	afterLaunch := d.takeLaunchWait()
 
 	// Check if using Point WITHOUT selector (screen-relative tap)
 	if step.Point != "" && step.Selector.IsEmpty() {
+		if afterLaunch {
+			d.waitLaunchedScreen()
+		}
 		return d.tapOnPointWithCoords(step.Point)
 	}
 
@@ -249,6 +251,9 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 	}
 	if info == nil {
 		return errorResult(fmt.Errorf("nil element info"), "Element info is nil")
+	}
+	if afterLaunch {
+		info = d.waitFoundStill(step.Selector, info)
 	}
 
 	logger.Info("[devicelab] tap target for %s: bounds=[%d,%d][%d,%d] (w=%d h=%d)",
@@ -601,6 +606,7 @@ func (d *Driver) resolveGesturePoint(sel flow.Selector, optional bool, stepTimeo
 }
 
 func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
+	afterLaunch := d.takeLaunchWait()
 	wasInput := d.consumeInputFlag()
 
 	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
@@ -611,6 +617,9 @@ func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
 	if err != nil {
 		err = d.notFoundOrCrash(err)
 		return errorResult(err, fmt.Sprintf("Element not found: %v", err))
+	}
+	if afterLaunch {
+		info = d.waitFoundStill(step.Selector, info)
 	}
 
 	x, y, perr := core.PointInBounds(step.Selector.Point, info.Bounds)
@@ -628,6 +637,7 @@ func (d *Driver) doubleTapOn(step *flow.DoubleTapOnStep) *core.CommandResult {
 }
 
 func (d *Driver) longPressOn(step *flow.LongPressOnStep) *core.CommandResult {
+	afterLaunch := d.takeLaunchWait()
 	wasInput := d.consumeInputFlag()
 
 	if result := d.checkKeyboardBlocking(wasInput, step.Selector); result != nil {
@@ -638,6 +648,9 @@ func (d *Driver) longPressOn(step *flow.LongPressOnStep) *core.CommandResult {
 	if err != nil {
 		err = d.notFoundOrCrash(err)
 		return errorResult(err, fmt.Sprintf("Element not found: %v", err))
+	}
+	if afterLaunch {
+		info = d.waitFoundStill(step.Selector, info)
 	}
 
 	duration := core.LongPressMs(step.DurationMs)
@@ -657,6 +670,9 @@ func (d *Driver) longPressOn(step *flow.LongPressOnStep) *core.CommandResult {
 }
 
 func (d *Driver) tapOnPoint(step *flow.TapOnPointStep) *core.CommandResult {
+	if d.takeLaunchWait() {
+		d.waitLaunchedScreen()
+	}
 	x, y := step.X, step.Y
 
 	if step.Point != "" {
@@ -2400,12 +2416,6 @@ var launchStillCap = 3 * time.Second
 // waitTargetStill reads the first of strategies that matches until its
 // bounds have stayed the same for launchStillWindow. It returns false, with
 // the lookup's error, when nothing matches, so the caller keeps polling.
-//
-// A read can take 200ms on a large tree (a WebView home screen), and the
-// bounds it returns are from some moment within it. The place counts as
-// held only from the end of the first read that returned it to the start of
-// the latest one; timing from when reads return counted a 410ms slide as
-// 613ms.
 func (d *Driver) waitTargetStill(ctx context.Context, strategies []LocatorStrategy) (bool, error) {
 	pairs := make([]string, 0, 2*len(strategies))
 	for _, s := range strategies {
@@ -2421,20 +2431,58 @@ func (d *Driver) waitTargetStill(ctx context.Context, strategies []LocatorStrate
 		}
 		return elem.Rect()
 	}
-	last, err := read()
+	first, err := read()
 	if err != nil {
 		return false, err
 	}
+	waitStill(ctx, first, read)
+	return true, nil
+}
+
+// waitFoundStill is waitTargetStill for a target found by findElementForTap:
+// a tapOn with an index, a relative selector or a point inside the element,
+// and doubleTapOn and longPressOn. It looks sel up again until the bounds
+// have stayed the same for launchStillWindow and returns what it read last.
+func (d *Driver) waitFoundStill(sel flow.Selector, found *core.ElementInfo) *core.ElementInfo {
+	latest := found
+	waitStill(d.parentContext(), found.Bounds, func() (core.Bounds, error) {
+		_, info, err := d.findElementForTap(sel, true, launchStillReadMs)
+		if err != nil {
+			return core.Bounds{}, err
+		}
+		if info == nil {
+			return core.Bounds{}, fmt.Errorf("nil element info")
+		}
+		latest = info
+		return info.Bounds, nil
+	})
+	return latest
+}
+
+// launchStillReadMs bounds one lookup of waitFoundStill; a target gone for
+// longer counts as gone for a moment, and the window starts again.
+const launchStillReadMs = 500
+
+// waitStill reads until what read returns has stayed the same for
+// launchStillWindow, at most launchStillCap after first was read.
+//
+// A read can take 200ms on a large tree (a WebView home screen), and the
+// bounds it returns are from some moment within it. The place counts as
+// held only from the end of the first read that returned it to the start of
+// the latest one; timing from when reads return counted a 410ms slide as
+// 613ms.
+func waitStill[T comparable](ctx context.Context, first T, read func() (T, error)) {
+	last := first
 	seen := time.Now()
 	heldFrom := seen // end of the first read that returned last
 	for {
 		if time.Since(seen) >= launchStillCap {
 			logger.Debug("[devicelab] tap after launch: target still moving after %v, tapping", launchStillCap)
-			return true, nil
+			return
 		}
 		select {
 		case <-ctx.Done():
-			return true, nil
+			return
 		case <-time.After(snapshotPollGap):
 		}
 		readStart := time.Now()
@@ -2451,9 +2499,48 @@ func (d *Driver) waitTargetStill(ctx context.Context, strategies []LocatorStrate
 		}
 		if readStart.Sub(heldFrom) >= launchStillWindow {
 			logger.Debug("[devicelab] tap after launch: target still at %v after %v", last, time.Since(seen).Round(time.Millisecond))
-			return true, nil
+			return
 		}
 	}
+}
+
+// takeLaunchWait reports whether this tap is the first after a launch that
+// started the app afresh, and clears the mark so only that one waits.
+func (d *Driver) takeLaunchWait() bool {
+	wait := d.launchMayMove && d.settlingOn() && launchStillWindow > 0
+	d.launchMayMove = false
+	return wait
+}
+
+// waitLaunchedScreen is the wait of a first tap after a launch that has no
+// target to watch: a bare point. It waits for the launched app to hold the
+// resumed activity, then for the screen to stay still for launchStillWindow,
+// each at most launchStillCap. Without the first, the launcher, still on
+// screen and still, passed for settled and took the tap.
+func (d *Driver) waitLaunchedScreen() {
+	if d.device != nil && d.currentAppID != "" {
+		start := time.Now()
+		for !d.appResumed(d.currentAppID) {
+			if time.Since(start) >= launchStillCap {
+				logger.Debug("[devicelab] tap after launch: %s not in front after %v, tapping", d.currentAppID, launchStillCap)
+				break
+			}
+			time.Sleep(launchFrontPoll)
+		}
+	}
+	d.settleFor(int(launchStillCap.Milliseconds()), int(launchStillWindow.Milliseconds()), "launch")
+}
+
+// launchFrontPoll spaces the reads of waitLaunchedScreen while the app is
+// not in front yet; each is one dumpsys call.
+const launchFrontPoll = 100 * time.Millisecond
+
+// appResumed reports whether appID holds the resumed activity. One dumpsys
+// call, ~120ms. topResumedActivity is API 29+; older releases print
+// mResumedActivity.
+func (d *Driver) appResumed(appID string) bool {
+	out, err := d.device.Shell("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
+	return err == nil && strings.Contains(out, " "+appID+"/")
 }
 
 // declaredOf keeps the permissions in perms that appID declares, as Maestro
