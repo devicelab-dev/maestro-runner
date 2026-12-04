@@ -2166,6 +2166,117 @@ func TestLongPressOn_CustomDuration(t *testing.T) {
 }
 
 // =============================================================================
+// longPressOn / doubleTapOn — a bare point (no selector) is a place on the
+// screen, as it is for tapOn: no element is looked up.
+// =============================================================================
+
+func newPointOnlyDriver() (*Driver, *scriptedClickClient) {
+	client := &scriptedClickClient{scriptedClient: &scriptedClient{trackingClient: newTrackingClient()}}
+	client.findElementErr = errors.New("a bare point must not look up an element")
+	return New(client, &core.PlatformInfo{ScreenWidth: 1080, ScreenHeight: 2400}, &mockShell{}), client
+}
+
+func TestLongPressOn_PointOnly(t *testing.T) {
+	driver, client := newPointOnlyDriver()
+
+	res := driver.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "50%,25%"}, DurationMs: 1000})
+	if !res.Success {
+		t.Fatalf("longPressOn with a bare point: %v", res.Error)
+	}
+	if len(client.longClicks) != 1 || client.longClicks[0] != (longClickArgs{540, 600, 1000}) {
+		t.Errorf("expected LongClick(540, 600, 1000), got %v", client.longClicks)
+	}
+}
+
+func TestLongPressOn_PointOnlyDefaultDurationAndAbsolute(t *testing.T) {
+	driver, client := newPointOnlyDriver()
+
+	res := driver.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "100, 200"}})
+	if !res.Success {
+		t.Fatalf("longPressOn with a bare point: %v", res.Error)
+	}
+	if len(client.longClicks) != 1 || client.longClicks[0] != (longClickArgs{100, 200, 3000}) {
+		t.Errorf("expected LongClick(100, 200, 3000), got %v", client.longClicks)
+	}
+}
+
+func TestLongPressOn_PointOnlyOutOfRange(t *testing.T) {
+	driver, client := newPointOnlyDriver()
+
+	if res := driver.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "150%,10%"}}); res.Success {
+		t.Error("a point outside the screen should fail")
+	}
+	if len(client.longClicks) != 0 {
+		t.Errorf("nothing should be pressed, got %v", client.longClicks)
+	}
+}
+
+func TestDoubleTapOn_PointOnly(t *testing.T) {
+	driver, client := newPointOnlyDriver()
+
+	res := driver.doubleTapOn(&flow.DoubleTapOnStep{Selector: flow.Selector{Point: "50%,25%"}})
+	if !res.Success {
+		t.Fatalf("doubleTapOn with a bare point: %v", res.Error)
+	}
+	if len(client.doubleClicks) != 1 || client.doubleClicks[0] != [2]int{540, 600} {
+		t.Errorf("expected DoubleClick(540, 600), got %v", client.doubleClicks)
+	}
+}
+
+func TestDoubleTapOn_PointOnlyOutOfRange(t *testing.T) {
+	driver, client := newPointOnlyDriver()
+
+	if res := driver.doubleTapOn(&flow.DoubleTapOnStep{Selector: flow.Selector{Point: "10%,150%"}}); res.Success {
+		t.Error("a point outside the screen should fail")
+	}
+	if len(client.doubleClicks) != 0 {
+		t.Errorf("nothing should be tapped, got %v", client.doubleClicks)
+	}
+}
+
+// Right after an inputText a bare point still skips the keyboard check, as
+// tapOn does: there is no element for the keyboard to cover.
+func TestPointOnly_AfterInputSkipsKeyboardCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*Driver) *core.CommandResult
+	}{
+		{"longPressOn", func(d *Driver) *core.CommandResult {
+			return d.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "50%,25%"}})
+		}},
+		{"doubleTapOn", func(d *Driver) *core.CommandResult {
+			return d.doubleTapOn(&flow.DoubleTapOnStep{Selector: flow.Selector{Point: "50%,25%"}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &scriptedClickClient{scriptedClient: &scriptedClient{trackingClient: newTrackingClient()}}
+			shell := &mockShell{out: "mInputShown=true"}
+			driver := New(client, &core.PlatformInfo{ScreenWidth: 1080, ScreenHeight: 2400}, shell)
+			driver.lastStepWasInput = true
+
+			if res := tc.run(driver); !res.Success {
+				t.Fatalf("%s with a bare point after input: %v", tc.name, res.Error)
+			}
+			// The point still needs the screen size (`wm size`); only the
+			// keyboard query and the element lookup are the check.
+			for _, cmd := range shell.commands {
+				if strings.Contains(cmd, "InputMethod") {
+					t.Errorf("no keyboard check expected, got shell %q", cmd)
+				}
+			}
+			if client.findElementCalls != 0 {
+				t.Errorf("no keyboard check expected, got %d element lookups", client.findElementCalls)
+			}
+			// The keyboard check is where the input flag is consumed; tapOn's
+			// bare point leaves it alone too.
+			if !driver.lastStepWasInput {
+				t.Error("bare point went through the keyboard check: input flag was consumed")
+			}
+		})
+	}
+}
+
+// =============================================================================
 // assertVisible — uses findElementFast which calls FindElement
 // =============================================================================
 
