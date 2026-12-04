@@ -118,6 +118,13 @@ type Driver struct {
 	// mid-flow death can be explained rather than surfacing as "not found".
 	currentAppID string
 
+	// launchMayMove is set by a launchApp that started the app afresh and
+	// cleared by the next step that acts on the screen. A tap that finds it
+	// set first waits: for its target to stay put (waitTargetStill,
+	// waitFoundStill), or for a bare point for the app to come up and the
+	// screen to stay still (waitLaunchedScreen).
+	launchMayMove bool
+
 	// Parent context for element-finding operations (nil = context.Background())
 	ctx context.Context
 
@@ -570,6 +577,13 @@ func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 		// on the page still sliding in, then a swipe on that page went to the
 		// outer pager still animating (pager-view nested_pagerView_example).
 		d.settle(settleAfterTapTimeoutMs, "swipe")
+	}
+
+	// Only the first step after a launch can start mid-transition. A tap
+	// reads and clears the flag itself; copyTextFrom only reads the screen,
+	// so the tap after it still waits.
+	if actsOnScreen(step) && !keepsLaunchWait(step) {
+		d.launchMayMove = false
 	}
 
 	// A tap returns only once the screen has started to react, or after
@@ -2165,6 +2179,17 @@ func (d *Driver) SetAnimationsDisabled(disabled bool) error {
 func isTap(step flow.Step) bool {
 	switch step.(type) {
 	case *flow.TapOnStep, *flow.DoubleTapOnStep, *flow.LongPressOnStep, *flow.TapOnPointStep:
+		return true
+	}
+	return false
+}
+
+// keepsLaunchWait reports whether step leaves launchMayMove to the tap: the
+// taps clear it themselves, and copyTextFrom moves nothing.
+func keepsLaunchWait(step flow.Step) bool {
+	switch step.(type) {
+	case *flow.TapOnStep, *flow.DoubleTapOnStep, *flow.LongPressOnStep, *flow.TapOnPointStep,
+		*flow.CopyTextFromStep:
 		return true
 	}
 	return false
