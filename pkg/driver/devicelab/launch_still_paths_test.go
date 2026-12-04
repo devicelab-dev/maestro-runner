@@ -243,6 +243,43 @@ func TestFirstTapAfterLaunch_BarePointWaitsForAppAndStillScreen(t *testing.T) {
 	}
 }
 
+// doubleTapOn and longPressOn with only a point wait the same way, before
+// they do anything else, so the wait holds however the point is pressed.
+func TestFirstTapAfterLaunch_BarePointGesturesWait(t *testing.T) {
+	cases := map[string]func(*Driver) *core.CommandResult{
+		"doubleTapOn point": func(d *Driver) *core.CommandResult {
+			return d.doubleTapOn(&flow.DoubleTapOnStep{Selector: flow.Selector{Point: "50%,50%"}, BaseStep: flow.BaseStep{TimeoutMs: 100}})
+		},
+		"longPressOn point": func(d *Driver) *core.CommandResult {
+			return d.longPressOn(&flow.LongPressOnStep{Selector: flow.Selector{Point: "50%,50%"}, BaseStep: flow.BaseStep{TimeoutMs: 100}})
+		},
+	}
+	for name, press := range cases {
+		t.Run(name, func(t *testing.T) {
+			shell := &frontShell{answers: []string{launcherInFront, launcherInFront, appInFront}}
+			d, c := newMovingDriver(t, shell, launchScreen(launchRestY))
+			launch(t, d, &flow.LaunchAppStep{})
+			shell.asked = 0
+
+			press(d)
+			if shell.asked < 3 {
+				t.Errorf("asked which app is in front %d times, want until the app was (3)", shell.asked)
+			}
+			want := [2]int{int(launchStillCap.Milliseconds()), int(launchStillWindow.Milliseconds())}
+			if len(c.settles) == 0 || c.settles[len(c.settles)-1] != want {
+				t.Errorf("settles %v, want the last one to wait for %v (cap, window)", c.settles, want)
+			}
+
+			asked, settles := shell.asked, len(c.settles)
+			press(d)
+			if shell.asked != asked || len(c.settles) != settles {
+				t.Errorf("second press asked %d more times and settled %d more times, want no wait",
+					shell.asked-asked, len(c.settles)-settles)
+			}
+		})
+	}
+}
+
 // An app that never comes to the front (a system dialog over it) holds the
 // tap only until the cap.
 func TestFirstTapAfterLaunch_BarePointCappedWhenAppNotInFront(t *testing.T) {
