@@ -2915,6 +2915,18 @@ func (d *Driver) copyTextFrom(step *flow.CopyTextFromStep) *core.CommandResult {
 		}
 	}
 
+	// An element the device's own lookup found comes back with its text only.
+	// When that is empty, the screen snapshot has the content-desc the
+	// selector matched.
+	if text == "" && elem != nil {
+		if _, snap, snapErr := d.findElementByPageSourceOnce(step.Selector); snapErr == nil && snap != nil {
+			text = snap.Text
+			if text == "" {
+				text = snap.AccessibilityLabel
+			}
+		}
+	}
+
 	// The text is kept by the executor (maestro.copiedText, pasteText), as
 	// Maestro does; the device clipboard is left alone, as the Appium and iOS
 	// drivers leave it. Writing it could put the system's clipboard UI over
