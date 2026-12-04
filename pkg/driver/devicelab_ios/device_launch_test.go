@@ -349,3 +349,16 @@ func TestDeviceLaunchAppStopAppFalseActivatesRunningApp(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderDeviceXctestrunStopsScreenRecording(t *testing.T) {
+	out, err := renderDeviceXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := decodeXctestrun(t, out)
+	for key, want := range agentCaptureSettings {
+		if got := target[key]; got != want {
+			t.Errorf("%s = %v, want %s", key, got, want)
+		}
+	}
+}

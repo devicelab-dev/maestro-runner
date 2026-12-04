@@ -266,6 +266,11 @@ func TestXctestrunForSetsPort(t *testing.T) {
 	if strings.Count(string(raw), "22345") != 2 || filepath.Base(path) != "agent-22345.xctestrun" {
 		t.Fatalf("xctestrun = %s", raw)
 	}
+	for key, want := range agentCaptureSettings {
+		if !strings.Contains(string(raw), "<key>"+key+"</key>\n\t\t<string>"+want+"</string>") {
+			t.Errorf("%s is not %s in %s", key, want, raw)
+		}
+	}
 	if _, err := (&Agent{opts: AgentOptions{Dir: t.TempDir()}}).xctestrunFor(1); err == nil {
 		t.Fatal("missing xctestrun should fail")
 	}
