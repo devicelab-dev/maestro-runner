@@ -269,8 +269,8 @@ func writeDeviceXctestrun(dir string, port int, ids bundleIDs) (string, error) {
 }
 
 // renderDeviceXctestrun sets DL_AGENT_PORT in every test target's
-// environment (the way the WDA path sets USE_PORT) and, for custom bundle
-// ids, the runner's bundle id.
+// environment (the way the WDA path sets USE_PORT), the capture settings in
+// agentCaptureSettings and, for custom bundle ids, the runner's bundle id.
 func renderDeviceXctestrun(raw []byte, port int, ids bundleIDs) ([]byte, error) {
 	var doc map[string]interface{}
 	if _, err := plist.Unmarshal(raw, &doc); err != nil {
@@ -291,6 +291,9 @@ func renderDeviceXctestrun(raw []byte, port int, ids bundleIDs) ([]byte, error) 
 			}
 			env["DL_AGENT_PORT"] = strconv.Itoa(port)
 			env[snapshotDepthVar] = agentSnapshotMaxDepth()
+		}
+		for key, value := range agentCaptureSettings {
+			target[key] = value
 		}
 		if ids.custom() {
 			target["TestHostBundleIdentifier"] = ids.runner
