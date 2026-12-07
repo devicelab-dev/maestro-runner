@@ -150,6 +150,9 @@ type Driver struct {
 	// The element the last step tapped, while the next inputText may be
 	// meant for it (nil after any other step)
 	lastTapped *core.ElementInfo
+	// lastTappedSel is the selector of that tap, to read where the element
+	// is now when the keyboard has moved it.
+	lastTappedSel *flow.Selector
 
 	// Permissions each app declares, read once per run (nil: unreadable)
 	declaredPerms map[string]map[string]bool
@@ -733,6 +736,14 @@ func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 	default:
 		d.lastStepWasInput = false
 	}
+	d.lastTapped, d.lastTappedSel = nil, nil
+	if tap, ok := step.(*flow.TapOnStep); ok && result.Success && result.Element != nil && result.Element.Bounds.Width > 0 {
+		tapped := *result.Element
+		d.lastTapped = &tapped
+		if sel := tap.Selector; !sel.IsEmpty() {
+			d.lastTappedSel = &sel
+		}
+	}
 	if watchTap && result.Success {
 		d.waitForTapChange(beforeTap)
 	}
@@ -754,12 +765,6 @@ func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 			d.swipeUnsettled = false
 		}
 	}
-	d.lastTapped = nil
-	if _, ok := step.(*flow.TapOnStep); ok && result.Success && result.Element != nil && result.Element.Bounds.Width > 0 {
-		tapped := *result.Element
-		d.lastTapped = &tapped
-	}
-
 	result.Duration = time.Since(start)
 	return result
 }
@@ -1729,10 +1734,11 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector) (*core.ElementInfo, 
 	clickableElem := GetClickableElement(selected)
 
 	return &core.ElementInfo{
-		Text:    selected.Text,
-		Bounds:  clickableElem.Bounds,
-		Enabled: selected.Enabled,
-		Visible: selected.Displayed,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
+		Bounds:             clickableElem.Bounds,
+		Enabled:            selected.Enabled,
+		Visible:            selected.Displayed,
 	}, nil
 }
 
@@ -1813,10 +1819,11 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 	clickableElem := GetClickableElement(selected)
 
 	info := &core.ElementInfo{
-		Text:    selected.Text,
-		Bounds:  clickableElem.Bounds,
-		Enabled: selected.Enabled,
-		Visible: selected.Displayed,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
+		Bounds:             clickableElem.Bounds,
+		Enabled:            selected.Enabled,
+		Visible:            selected.Displayed,
 	}
 
 	return nil, info, nil
@@ -1853,7 +1860,8 @@ func (d *Driver) findElementByPageSourceOnce(sel flow.Selector) (*uiautomator2.E
 	clickableElem := GetClickableElement(selected)
 
 	info := &core.ElementInfo{
-		Text: selected.Text,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
 		Bounds: core.Bounds{
 			X:      clickableElem.Bounds.X,
 			Y:      clickableElem.Bounds.Y,
@@ -1914,7 +1922,8 @@ func (d *Driver) findElementByPageSourceOnceInternal(sel flow.Selector) (*core.E
 	clickableElem := GetClickableElement(selected)
 
 	return &core.ElementInfo{
-		Text: selected.Text,
+		Text:               selected.Text,
+		AccessibilityLabel: selected.ContentDesc,
 		Bounds: core.Bounds{
 			X:      clickableElem.Bounds.X,
 			Y:      clickableElem.Bounds.Y,
@@ -2242,10 +2251,11 @@ func (d *Driver) findVisibleOnce(sel flow.Selector) (*core.ElementInfo, error) {
 		}
 		c := GetClickableElement(e)
 		return &core.ElementInfo{
-			Text:    e.Text,
-			Bounds:  core.Bounds{X: c.Bounds.X, Y: c.Bounds.Y, Width: c.Bounds.Width, Height: c.Bounds.Height},
-			Enabled: e.Enabled,
-			Visible: true,
+			Text:               e.Text,
+			AccessibilityLabel: e.ContentDesc,
+			Bounds:             core.Bounds{X: c.Bounds.X, Y: c.Bounds.Y, Width: c.Bounds.Width, Height: c.Bounds.Height},
+			Enabled:            e.Enabled,
+			Visible:            true,
 		}, nil
 	}
 	return nil, fmt.Errorf("element '%s' not found", sel.Describe())

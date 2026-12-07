@@ -33,6 +33,13 @@ type Result struct {
 	FlowPaths []string
 	// Errors contains all validation errors found.
 	Errors []error
+	// Sequence is the leading part of TestCases that the directory's
+	// executionOrder.flowsOrder lists, in that order.
+	Sequence []string
+	// SequenceStopsOnFailure is executionOrder.continueOnFailure: false.
+	SequenceStopsOnFailure bool
+	// Warnings are problems that do not stop the run.
+	Warnings []string
 }
 
 // IsValid returns true if there are no validation errors.
@@ -99,7 +106,70 @@ func (v *Validator) Validate(path string) *Result {
 		v.validateFile(file, result, validated, testCasesAdded, nil, true)
 	}
 
+	if info.IsDir() {
+		applyExecutionOrder(path, result)
+	}
+
 	return result
+}
+
+// applyExecutionOrder moves the flows the directory's config.yaml lists under
+// executionOrder.flowsOrder to the front of result.TestCases, in the listed
+// order, as Maestro runs them. A flow is listed by its name:, or by its file
+// name without the extension when it has none. A listed name that matches no
+// flow (a typo, or a flow the tags left out) is reported as a warning.
+func applyExecutionOrder(dir string, result *Result) {
+	cfg, err := config.LoadFromDir(dir)
+	if err != nil || cfg == nil || len(cfg.ExecutionOrder.FlowsOrder) == 0 {
+		return
+	}
+
+	byName := make(map[string]string, len(result.TestCases))
+	for _, file := range result.TestCases {
+		byName[flowOrderName(file)] = file
+	}
+
+	inSequence := make(map[string]bool)
+	var sequence, missing []string
+	for _, name := range cfg.ExecutionOrder.FlowsOrder {
+		file, ok := byName[name]
+		if !ok {
+			missing = append(missing, name)
+			continue
+		}
+		if !inSequence[file] {
+			inSequence[file] = true
+			sequence = append(sequence, file)
+		}
+	}
+	if len(missing) > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"config.yaml executionOrder.flowsOrder: no flow to run is named %s",
+			strings.Join(quoteAll(missing), ", ")))
+	}
+	if len(sequence) == 0 {
+		return
+	}
+
+	ordered := make([]string, 0, len(result.TestCases))
+	ordered = append(ordered, sequence...)
+	for _, file := range result.TestCases {
+		if !inSequence[file] {
+			ordered = append(ordered, file)
+		}
+	}
+	result.TestCases = ordered
+	result.Sequence = sequence
+	result.SequenceStopsOnFailure = cfg.ExecutionOrder.StopsOnFailure()
+}
+
+// flowOrderName is the name executionOrder.flowsOrder knows a flow by.
+func flowOrderName(file string) string {
+	if f, err := flow.ParseFile(file); err == nil && f.Config.Name != "" {
+		return f.Config.Name
+	}
+	base := filepath.Base(file)
+	return strings.TrimSuffix(base, filepath.Ext(base))
 }
 
 // collectTestCases finds test case files based on config.yaml or top-level files.

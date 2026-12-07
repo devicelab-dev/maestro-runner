@@ -164,9 +164,6 @@ func TestGuarded(t *testing.T) {
 }
 
 func TestXctestrunForSetsToken(t *testing.T) {
-	if _, err := os.Stat("/usr/bin/plutil"); err != nil {
-		t.Skip("plutil not available")
-	}
 	dir := t.TempDir()
 	simXctestrun := `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

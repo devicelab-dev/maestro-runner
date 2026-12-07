@@ -257,7 +257,7 @@ func writeDeviceXctestrun(dir string, port int, ids bundleIDs) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the agent's xctestrun: %w", err)
 	}
-	out, err := renderDeviceXctestrun(raw, port, ids)
+	out, err := renderXctestrun(raw, port, ids)
 	if err != nil {
 		return "", err
 	}
@@ -268,10 +268,12 @@ func writeDeviceXctestrun(dir string, port int, ids bundleIDs) (string, error) {
 	return dst, nil
 }
 
-// renderDeviceXctestrun sets DL_AGENT_PORT in every test target's
-// environment (the way the WDA path sets USE_PORT), the capture settings in
+// renderXctestrun sets DL_AGENT_PORT in every test target's environment (the
+// way the WDA path sets USE_PORT), the capture settings in
 // agentCaptureSettings and, for custom bundle ids, the runner's bundle id.
-func renderDeviceXctestrun(raw []byte, port int, ids bundleIDs) ([]byte, error) {
+// The device and the simulator copies are both made here, so a setting
+// cannot be given to one and missed on the other.
+func renderXctestrun(raw []byte, port int, ids bundleIDs) ([]byte, error) {
 	var doc map[string]interface{}
 	if _, err := plist.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("bad xctestrun: %w", err)

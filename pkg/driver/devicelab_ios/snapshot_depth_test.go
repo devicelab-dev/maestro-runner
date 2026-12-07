@@ -32,7 +32,7 @@ func TestAgentSnapshotMaxDepth(t *testing.T) {
 func TestRenderDeviceXctestrunSetsSnapshotDepth(t *testing.T) {
 	t.Setenv(snapshotDepthVar, "")
 	t.Setenv("SIMCTL_CHILD_"+snapshotDepthVar, "")
-	out, err := renderDeviceXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
+	out, err := renderXctestrun([]byte(sampleXctestrun), 22517, agentBundleIDs(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,15 +45,11 @@ func TestRenderDeviceXctestrunSetsSnapshotDepth(t *testing.T) {
 }
 
 func TestSimulatorXctestrunSetsSnapshotDepth(t *testing.T) {
-	// xctestrunFor sets the port and the depth with plutil, which only macOS has.
-	if _, err := os.Stat("/usr/bin/plutil"); err != nil {
-		t.Skip("plutil not available")
-	}
 	t.Setenv(snapshotDepthVar, "")
 	t.Setenv("SIMCTL_CHILD_"+snapshotDepthVar, "")
 	// A built agent.xctestrun has both environment dictionaries; the sample
-	// gets the second one from renderDeviceXctestrun.
-	built, err := renderDeviceXctestrun([]byte(sampleXctestrun), 1, agentBundleIDs(""))
+	// gets the second one from renderXctestrun.
+	built, err := renderXctestrun([]byte(sampleXctestrun), 1, agentBundleIDs(""))
 	if err != nil {
 		t.Fatal(err)
 	}

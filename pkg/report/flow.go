@@ -444,6 +444,14 @@ func (w *FlowWriter) SetVideo() {
 	w.flush()
 }
 
+// SetVideoStart records when the screen recording started.
+func (w *FlowWriter) SetVideoStart(start time.Time) {
+	w.lock()
+	defer w.mu.Unlock()
+	w.flow.Artifacts.VideoStartTime = &start
+	w.flush()
+}
+
 // SaveDeviceLog saves device log and returns the relative path.
 func (w *FlowWriter) SaveDeviceLog(data []byte) (string, error) {
 	filename := "device.log"
@@ -513,6 +521,23 @@ func (w *FlowWriter) commandSummary() CommandSummary {
 	}
 
 	return s
+}
+
+// SetHookCommands records the steps a hook ran (HookOnFlowStart or
+// HookOnFlowComplete), with their status, error and screenshots, so a flow
+// that failed in a hook shows why.
+func (w *FlowWriter) SetHookCommands(hook string, commands []Command) {
+	w.lock()
+	defer w.mu.Unlock()
+	switch hook {
+	case HookOnFlowStart:
+		w.flow.OnFlowStart = commands
+	case HookOnFlowComplete:
+		w.flow.OnFlowComplete = commands
+	default:
+		return
+	}
+	w.flush()
 }
 
 // SkipRemainingCommands marks all pending commands as skipped.

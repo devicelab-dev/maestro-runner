@@ -1427,11 +1427,22 @@ func validateAndParseFlows(cfg *RunConfig) ([]flow.Flow, error) {
 	var allTestCases []string
 	var allErrors []error
 
+	var warnings []string
+	// A flow listed in its workspace's executionOrder.flowsOrder, by path.
+	sequences := make(map[string]*flow.Sequence)
+
 	for _, path := range cfg.FlowPaths {
 		result := v.Validate(path)
 		allTestCases = append(allTestCases, result.TestCases...)
 		allErrors = append(allErrors, result.Errors...)
+		warnings = append(warnings, result.Warnings...)
 		cfg.TelemetryFlowPaths = append(cfg.TelemetryFlowPaths, result.FlowPaths...)
+		if len(result.Sequence) > 0 {
+			seq := &flow.Sequence{StopOnFailure: result.SequenceStopsOnFailure}
+			for _, file := range result.Sequence {
+				sequences[file] = seq
+			}
+		}
 	}
 
 	if len(allErrors) > 0 {
@@ -1459,7 +1470,16 @@ func validateAndParseFlows(cfg *RunConfig) ([]flow.Flow, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse %s: %w", path, err)
 		}
+		f.Sequence = sequences[path]
 		flows = append(flows, *f)
+	}
+
+	for _, w := range warnings {
+		logger.Warn("%s", w)
+		fmt.Printf("  %s\u26a0%s  %s\n", color(colorYellow), color(colorReset), w)
+	}
+	if len(sequences) > 0 {
+		printSetupSuccess(fmt.Sprintf("%d flow(s) run first, in the order config.yaml's executionOrder lists", len(sequences)))
 	}
 
 	return flows, nil
@@ -2557,8 +2577,7 @@ func checkDeviceAvailable(deviceID, platform string) error {
 		}
 
 		// Also verify device is connected via adb
-		cmd := exec.Command("adb", "-s", deviceID, "get-state")
-		output, err := cmd.Output()
+		output, err := adbQuery("-s", deviceID, "get-state")
 		if err != nil {
 			return fmt.Errorf("device not found or not connected")
 		}

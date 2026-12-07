@@ -186,6 +186,7 @@ func (fr *FlowRunner) Run() FlowResult {
 			if err := recorder.StartScreenRecording(); err != nil {
 				logger.Warn("--record: %v — continuing without recording", err)
 			} else {
+				recordingStart := time.Now()
 				defer func() {
 					target := fr.flowWriter.RecordingTarget()
 					if err := recorder.StopScreenRecording(target); err != nil {
@@ -201,6 +202,7 @@ func (fr *FlowRunner) Run() FlowResult {
 						}
 						return
 					}
+					fr.flowWriter.SetVideoStart(recordingStart)
 					fr.flowWriter.SetVideo()
 				}()
 			}
@@ -235,12 +237,17 @@ func (fr *FlowRunner) Run() FlowResult {
 
 	// Execute onFlowStart hooks
 	if len(fr.flow.Config.OnFlowStart) > 0 {
+		fr.subCommands = nil
 		for _, step := range fr.flow.Config.OnFlowStart {
 			result := fr.executeNestedStep(step)
 			if !result.Success && !optionalFailure(step, result) {
 				// onFlowStart failed - fail the flow
 				errMsg := fmt.Sprintf("onFlowStart failed: %v", result.Error)
 				flowStatus = report.StatusFailed
+				// The hook's steps go into the report, with the one that
+				// failed, and the flow's own commands did not run.
+				fr.recordHook(report.HookOnFlowStart)
+				fr.flowWriter.SkipRemainingCommands(0)
 				// onFlowComplete still runs, as in Maestro, and the flow
 				// keeps this error whatever the hook does.
 				flowCompleteRan = true
@@ -264,6 +271,8 @@ func (fr *FlowRunner) Run() FlowResult {
 			}
 		}
 	}
+
+	fr.recordHook(report.HookOnFlowStart)
 
 	// Pause between top-level steps (--step-delay / flow stepDelay, flow wins).
 	stepDelay := fr.config.StepDelay
@@ -429,6 +438,17 @@ func (fr *FlowRunner) runTopLevelStep(idx int, step flow.Step) (report.Status, s
 // executeCommands (Orchestra.kt:237-256), which stops at the first failing
 // step that is not optional, and so does this.
 func (fr *FlowRunner) runFlowCompleteHooks() string {
+	if len(fr.flow.Config.OnFlowComplete) == 0 {
+		return ""
+	}
+	// The hook's steps are its own: a step that panicked may have left the
+	// steps of its runFlow here, and they stay that step's.
+	stepSubs := fr.subCommands
+	fr.subCommands = nil
+	defer func() {
+		fr.recordHook(report.HookOnFlowComplete)
+		fr.subCommands = stepSubs
+	}()
 	for _, step := range fr.flow.Config.OnFlowComplete {
 		result := fr.executeNestedStep(step)
 		if !result.Success && !optionalFailure(step, result) {
@@ -438,6 +458,15 @@ func (fr *FlowRunner) runFlowCompleteHooks() string {
 		}
 	}
 	return ""
+}
+
+// recordHook puts the steps a hook has just run into the flow's report and
+// clears them, so they are not taken for the next step's.
+func (fr *FlowRunner) recordHook(hook string) {
+	if len(fr.subCommands) > 0 && fr.flowWriter != nil {
+		fr.flowWriter.SetHookCommands(hook, fr.subCommands)
+	}
+	fr.subCommands = nil
 }
 
 // expressionError is a ${...} that threw. Unlike a command's own failure, it
