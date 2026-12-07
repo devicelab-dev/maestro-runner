@@ -496,6 +496,7 @@ func (d *Driver) tapOnBrowserWith(step *flow.TapOnStep, findOnPage func(flow.Sel
 	deadline := time.Now().Add(timeout)
 
 	var lastErr error
+	var streak pageMissStreak
 	for time.Now().Before(deadline) {
 		d.ensureWebViewConnection()
 		// The browser is gone (back in the app): find there, in the time left.
@@ -516,10 +517,10 @@ func (d *Driver) tapOnBrowserWith(step *flow.TapOnStep, findOnPage func(flow.Sel
 			return successResult("Tapped on element", webElem.Info())
 		}
 		lastErr = err
-		// The page answered and does not hold it: the browser's own UI
-		// (address bar, tabs, menus). A page that could not be asked is
-		// waited on.
-		if errors.Is(err, errNotOnPage) {
+		// The page has kept answering that it does not hold it: the
+		// browser's own UI (address bar, tabs, menus). A page that could not
+		// be asked, or one that said so only just now, is waited on.
+		if streak.held(err) {
 			if info, uiErr := d.findBrowserUIOnce(step.Selector); uiErr == nil {
 				return d.tapBrowserUI(step, info)
 			} else if checksBySnapshot(step.Selector) {
@@ -947,11 +948,11 @@ func (d *Driver) assertVisibleBrowser(sel flow.Selector, timeoutMs int) *core.Co
 }
 
 // waitVisibleInBrowser passes once onPage sees sel on the page or, after the
-// page answered that it does not hold sel, the screen shows it in the
-// browser's own UI (Chrome's address bar). A page that could not be asked
-// (loading) is waited on and the screen is not read. A text or id waits on
-// the page in slices and reads the screen between them; other selectors are
-// the page's alone.
+// page has kept answering for browserUIAfterMiss that it does not hold sel,
+// the screen shows it in the browser's own UI (Chrome's address bar). A page
+// that could not be asked (loading) is waited on and the screen is not read.
+// A text or id waits on the page in slices and reads the screen between
+// them; other selectors are the page's alone.
 func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage func(waitMs int) (bool, error)) *core.CommandResult {
 	desc := sel.DescribeQuoted()
 	if !checksBySnapshot(sel) {
@@ -964,13 +965,19 @@ func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage f
 		}
 	} else {
 		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+		var streak pageMissStreak
 		for {
 			seen, err := onPage(min(browserUISliceMs, msUntil(deadline)))
 			if seen {
 				return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
 			}
-			// Only a page that answered "not here" lets the screen answer.
-			if err == nil {
+			// Only a page that has kept answering "not here" lets the screen
+			// answer.
+			pageErr := err
+			if pageErr == nil {
+				pageErr = errNotOnPage
+			}
+			if streak.held(pageErr) {
 				if info, uiErr := d.findBrowserUIOnce(sel); uiErr == nil {
 					return successResult(fmt.Sprintf("Element %s is visible (browser UI)", desc), info)
 				}

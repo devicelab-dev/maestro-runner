@@ -11,13 +11,14 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 )
 
-// chromeScreen is Chrome with a page open: its own UI (the address bar, the
-// tab switcher, the menu) beside the page, a WebView that holds a "Search"
+// chromeScreen is Chrome with a page open: its own UI (the Home button, the
+// address bar, the tab switcher, the menu) beside the page, a WebView that holds a "Search"
 // text and a link that reads like the address, all in the android:id/content
 // frame that holds both.
 const chromeScreen = `<hierarchy>
 <node class="android.widget.FrameLayout" resource-id="android:id/content" displayed="true" bounds="[0,0][1080,2400]">
 <node class="android.widget.FrameLayout" resource-id="com.android.chrome:id/control_container" displayed="true" bounds="[0,92][1080,250]">
+  <node class="android.widget.ImageButton" resource-id="com.android.chrome:id/home_button" content-desc="Home" displayed="true" clickable="true" bounds="[0,110][150,230]"/>
   <node class="android.widget.EditText" resource-id="com.android.chrome:id/url_bar" text="example.com" displayed="true" clickable="true" bounds="[150,110][800,230]"/>
   <node class="android.widget.ImageButton" resource-id="com.android.chrome:id/tab_switcher_button" content-desc="Switch tabs" displayed="true" clickable="true" bounds="[880,110][1000,230]"/>
   <node class="android.widget.ImageButton" resource-id="com.android.chrome:id/menu_button" content-desc="More options" displayed="true" clickable="true" bounds="[1000,110][1080,230]"/>
@@ -97,6 +98,11 @@ func TestFindElement_BrowserMode_BrowserUIAfterPageAnswers(t *testing.T) {
 	}
 
 	answered := fmt.Errorf("x %w", errNotOnPage)
+	// A page that only just said "not here" may still draw the element.
+	var fresh pageMissStreak
+	if info, err := d.browserUIOnPageMiss(flow.Selector{ID: "com.android.chrome:id/url_bar"}, answered, &fresh); err == nil {
+		t.Errorf("found %+v on the screen on the page's first \"not here\"", info)
+	}
 	for _, tc := range []struct {
 		sel     flow.Selector
 		pageErr error
@@ -110,7 +116,8 @@ func TestFindElement_BrowserMode_BrowserUIAfterPageAnswers(t *testing.T) {
 		{flow.Selector{ID: "menu_button"}, errConnectionDead, false},
 		{flow.Selector{ID: "menu_button"}, nil, false},
 	} {
-		info, err := d.browserUIOnPageMiss(tc.sel, tc.pageErr)
+		streak := pageMissStreak{since: time.Now().Add(-browserUIAfterMiss)}
+		info, err := d.browserUIOnPageMiss(tc.sel, tc.pageErr, &streak)
 		if found := err == nil && info != nil; found != tc.found {
 			t.Errorf("%s after %v: found = %v, want %v (%v)", tc.sel.Describe(), tc.pageErr, found, tc.found, err)
 		}
@@ -127,14 +134,19 @@ func browserTapDriver() (*Driver, *clickLongClickClient) {
 	return d, client
 }
 
-// A tap on the address bar, once the page says it does not hold it, taps the
-// bar's centre on the screen.
+// A tap on the address bar, once the page has kept saying for
+// browserUIAfterMiss that it does not hold it, taps the bar's centre on the
+// screen.
 func TestTapOn_BrowserMode_TapsBrowserUI(t *testing.T) {
 	d, client := browserTapDriver()
 
-	res := d.tapOnBrowserWith(&flow.TapOnStep{Selector: flow.Selector{ID: "com.android.chrome:id/url_bar"}, BaseStep: flow.BaseStep{TimeoutMs: 1000}}, notOnPage)
+	start := time.Now()
+	res := d.tapOnBrowserWith(&flow.TapOnStep{Selector: flow.Selector{ID: "com.android.chrome:id/url_bar"}, BaseStep: flow.BaseStep{TimeoutMs: 3000}}, notOnPage)
 	if !res.Success {
 		t.Fatalf("tap on the address bar: %v", res.Error)
+	}
+	if took := time.Since(start); took < browserUIAfterMiss || took > browserUIAfterMiss+time.Second {
+		t.Errorf("tap took %v, want about %v", took, browserUIAfterMiss)
 	}
 	if len(client.clicks) != 1 || client.clicks[0] != [2]int{475, 170} {
 		t.Errorf("clicks = %v, want one at the address bar's centre (475,170)", client.clicks)
@@ -206,8 +218,10 @@ func TestWaitVisibleInBrowser_BrowserUI(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("address bar not visible: %v", res.Error)
 	}
-	if took := time.Since(start); took > time.Second {
-		t.Errorf("took %v: the screen should be read after one slice", took)
+	// browserUIAfterMiss from the page's first "not here", which ends the
+	// first slice.
+	if took := time.Since(start); took < browserUIAfterMiss || took > browserUIAfterMiss+time.Second {
+		t.Errorf("took %v, want about %v and one slice", took, browserUIAfterMiss)
 	}
 
 	start = time.Now()
@@ -332,5 +346,85 @@ func TestWaitVisibleInBrowser_PageStillLoading(t *testing.T) {
 	}
 	if res := d.waitVisibleInBrowser(flow.Selector{ID: "menu_button"}, 700, loading); res.Success {
 		t.Error("id menu_button visible on Chrome's menu while the page was loading")
+	}
+}
+
+// pageElement is an element the page found, standing in for a WebElement.
+type pageElement struct{ core.Element }
+
+func (pageElement) Info() *core.ElementInfo { return &core.ElementInfo{Text: "Home"} }
+
+// latePage says "not here" for its first misses answers, then finds the
+// element: a single-page app that draws its content a moment after it loaded.
+func latePage(misses int) (func(flow.Selector) (core.Element, error), *int) {
+	calls := 0
+	return func(sel flow.Selector) (core.Element, error) {
+		calls++
+		if calls <= misses {
+			return notOnPage(sel)
+		}
+		return pageElement{}, nil
+	}, &calls
+}
+
+// A page that says "not here" twice and then draws its own Home link keeps
+// first claim: neither Chrome's Home button nor its menu is tapped for it.
+func TestTapOn_BrowserMode_LatePageKeepsFirstClaim(t *testing.T) {
+	for _, sel := range []flow.Selector{{Text: "Home"}, {ID: "menu_button"}} {
+		d, client := browserTapDriver()
+		findOnPage, calls := latePage(2)
+
+		d.tapOnBrowserWith(&flow.TapOnStep{Selector: sel, BaseStep: flow.BaseStep{TimeoutMs: 3000}}, findOnPage)
+		if len(client.clicks) != 0 {
+			t.Errorf("%s: tapped %v on Chrome's UI before the page drew it", sel.Describe(), client.clicks)
+		}
+		if *calls != 3 {
+			t.Errorf("%s: page asked %d times, want the third answer taken", sel.Describe(), *calls)
+		}
+	}
+}
+
+// assertVisible on "Home" passes on the page's own link when the page draws it
+// after two "not here" slices, not on Chrome's Home button.
+func TestWaitVisibleInBrowser_LatePageKeepsFirstClaim(t *testing.T) {
+	d := chromeDriver(&mockDeviceLabClient{})
+	calls := 0
+	onPage := func(waitMs int) (bool, error) {
+		calls++
+		if calls <= 2 {
+			time.Sleep(time.Duration(waitMs) * time.Millisecond)
+			return false, nil
+		}
+		return true, nil
+	}
+
+	res := d.waitVisibleInBrowser(flow.Selector{Text: "Home"}, 5000, onPage)
+	if !res.Success {
+		t.Fatalf("Home not visible: %v", res.Error)
+	}
+	if res.Element != nil {
+		t.Errorf("passed on Chrome's Home button %+v, want the page's link", res.Element)
+	}
+	if calls != 3 {
+		t.Errorf("page asked %d times, want the third answer taken", calls)
+	}
+}
+
+// A page that could not be asked between two "not here" answers starts the
+// wait over: the screen answers only after an unbroken browserUIAfterMiss.
+func TestPageMissStreak(t *testing.T) {
+	answered := fmt.Errorf("x %w", errNotOnPage)
+	s := pageMissStreak{since: time.Now().Add(-browserUIAfterMiss)}
+	if !s.held(answered) {
+		t.Error("not held after browserUIAfterMiss of \"not here\"")
+	}
+	if s.held(errors.New("context deadline exceeded")) {
+		t.Error("held on a page that could not be asked")
+	}
+	if s.held(answered) {
+		t.Error("held on the first \"not here\" after a break")
+	}
+	if s.held(nil) || s.held(answered) {
+		t.Error("held after no page to ask")
 	}
 }

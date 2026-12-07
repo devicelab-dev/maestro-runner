@@ -1152,15 +1152,44 @@ func holdsBrowserPage(e *ParsedElement) bool {
 	return false
 }
 
-// browserUIOnPageMiss looks sel up in the browser's own UI only when the page
-// answered and does not hold it (pageErr wraps errNotOnPage). A page that
-// could not be asked (still loading, a CDP error, no connection) is waited
-// on, not answered for by a node on the screen.
-func (d *Driver) browserUIOnPageMiss(sel flow.Selector, pageErr error) (*core.ElementInfo, error) {
+// browserUIAfterMiss is how long the page must keep answering that it does
+// not hold a selector before the browser's own UI may answer for it. A page
+// that draws its content from script a moment after it loaded (most
+// single-page apps) says "not here" in that gap; until then a page "Home"
+// link or menu_button keeps first claim over Chrome's Home button or menu.
+const browserUIAfterMiss = time.Second
+
+// pageMissStreak is how long the page has said, without a break, that it
+// does not hold the selector one step is looking for.
+type pageMissStreak struct {
+	since time.Time
+}
+
+// held records one page answer (pageErr) and reports whether the page has now
+// said "not here" (errNotOnPage) for browserUIAfterMiss without a break. Any
+// other answer (a page that could not be asked) starts the streak over.
+func (s *pageMissStreak) held(pageErr error) bool {
 	if !errors.Is(pageErr, errNotOnPage) {
-		if pageErr == nil {
-			pageErr = errors.New("no CDP connection")
-		}
+		s.since = time.Time{}
+		return false
+	}
+	now := time.Now()
+	if s.since.IsZero() {
+		s.since = now
+	}
+	return now.Sub(s.since) >= browserUIAfterMiss
+}
+
+// browserUIOnPageMiss looks sel up in the browser's own UI only once the page
+// has answered for browserUIAfterMiss that it does not hold it (streak). A
+// page that could not be asked (still loading, a CDP error, no connection),
+// or one that said "not here" only just now, is waited on, not answered for
+// by a node on the screen.
+func (d *Driver) browserUIOnPageMiss(sel flow.Selector, pageErr error, streak *pageMissStreak) (*core.ElementInfo, error) {
+	if pageErr == nil {
+		pageErr = errors.New("no CDP connection")
+	}
+	if !streak.held(pageErr) {
 		return nil, fmt.Errorf("element '%s' not found via CDP: %w", sel.Describe(), pageErr)
 	}
 	return d.findBrowserUIOnce(sel)
@@ -1287,6 +1316,7 @@ func (d *Driver) findElementDirectWithContext(ctx context.Context, sel flow.Sele
 	// holding the text (#188).
 
 	var lastErr error
+	var streak pageMissStreak
 	for {
 		select {
 		case <-ctx.Done():
@@ -1313,9 +1343,10 @@ func (d *Driver) findElementDirectWithContext(ctx context.Context, sel flow.Sele
 			}
 
 			// Browser mode: the page is CDP's; only the browser's own UI is
-			// looked up natively, once the page has said it does not hold sel.
+			// looked up natively, once the page has kept saying it does not
+			// hold sel.
 			if d.isBrowserMode() {
-				info, err := d.browserUIOnPageMiss(sel, pageErr)
+				info, err := d.browserUIOnPageMiss(sel, pageErr, &streak)
 				if err == nil {
 					return nil, info, nil
 				}
@@ -1431,6 +1462,7 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 
 	// Single polling loop with context deadline
 	var lastErr error
+	var streak pageMissStreak
 	for {
 		select {
 		case <-ctx.Done():
@@ -1464,9 +1496,10 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 			}
 
 			// Browser mode: the page is CDP's; only the browser's own UI is
-			// looked up natively, once the page has said it does not hold sel.
+			// looked up natively, once the page has kept saying it does not
+			// hold sel.
 			if d.isBrowserMode() {
-				info, err := d.browserUIOnPageMiss(sel, pageErr)
+				info, err := d.browserUIOnPageMiss(sel, pageErr, &streak)
 				if err == nil {
 					return nil, info, nil
 				}
@@ -1517,7 +1550,6 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*uiautomator2.Element, *cor
 	d.ensureWebViewConnection()
 
 	// Try Rod/CDP first (one shot) — if WebView is connected and not a special selector type
-	var pageErr error
 	if d.webView != nil && d.webView.isConnected() && !sel.HasRelativeSelector() {
 		webElem, err := d.webView.findWebOnce(sel)
 		if err == nil {
@@ -1525,14 +1557,13 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*uiautomator2.Element, *cor
 			return nil, webElem.Info(), nil
 		}
 		logger.Debug("[CDP] findWebOnce miss in findElementOnce: %s — %v", sel.Describe(), err)
-		pageErr = err
 	}
 
-	// Browser mode: the page is CDP's; only the browser's own UI is looked up
-	// natively, once the page has said it does not hold sel.
+	// Browser mode: skip all native strategies. One look cannot tell a page
+	// that draws sel a moment later from one that never holds it, so the
+	// browser's own UI is left to the finds that wait (browserUIAfterMiss).
 	if d.isBrowserMode() {
-		info, err := d.browserUIOnPageMiss(sel, pageErr)
-		return nil, info, err
+		return nil, nil, fmt.Errorf("element '%s' not found via CDP", sel.Describe())
 	}
 
 	// Handle relative selectors with single page source fetch
