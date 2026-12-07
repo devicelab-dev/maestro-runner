@@ -118,6 +118,10 @@ type Driver struct {
 	// mid-flow death can be explained rather than surfacing as "not found".
 	currentAppID string
 
+	// pageWait stands in for the page's wait helpers in tests; nil asks the
+	// page over CDP.
+	pageWait func(helper string, sel flow.Selector, waitMs int) (bool, error)
+
 	// Parent context for element-finding operations (nil = context.Background())
 	ctx context.Context
 

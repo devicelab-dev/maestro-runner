@@ -774,7 +774,14 @@ func (d *Driver) assertVisible(step *flow.AssertVisibleStep) *core.CommandResult
 		if timeout <= 0 {
 			timeout = 5000
 		}
-		return d.assertVisibleBrowser(step.Selector, timeout)
+		deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
+		if res := d.assertVisibleBrowser(step.Selector, timeout); res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): look there, in the time left.
+		rest := *step
+		rest.TimeoutMs = msUntil(deadline)
+		step = &rest
 	}
 
 	// A count assertion needs every match, not the first one — route to the
@@ -927,6 +934,11 @@ func (d *Driver) assertVisibleBrowser(sel flow.Selector, timeoutMs int) *core.Co
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
 	desc := sel.DescribeQuoted()
 
+	if d.pageWait != nil {
+		return d.waitVisibleInBrowser(sel, timeoutMs, func(waitMs int) (bool, error) {
+			return d.pageWait("waitForVisible", sel, waitMs)
+		})
+	}
 	page := d.webView.rodPage()
 	if page == nil {
 		return errorResult(fmt.Errorf("no CDP connection"), fmt.Sprintf("Element %s not visible: no CDP", desc))
@@ -957,6 +969,9 @@ func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage f
 	desc := sel.DescribeQuoted()
 	if !checksBySnapshot(sel) {
 		seen, err := onPage(timeoutMs)
+		if d.leftBrowser(err) {
+			return nil
+		}
 		if err != nil {
 			return errorResult(err, fmt.Sprintf("Element %s not visible: %v", desc, err))
 		}
@@ -970,6 +985,9 @@ func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage f
 			seen, err := onPage(min(browserUISliceMs, msUntil(deadline)))
 			if seen {
 				return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
+			}
+			if d.leftBrowser(err) {
+				return nil
 			}
 			// Only a page that has kept answering "not here" lets the screen
 			// answer.
@@ -1008,11 +1026,14 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 	}
 
 	// Browser mode: use JS RAF-based polling (60fps in-browser, single CDP call).
+	deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
 	if d.isBrowserMode() && d.webView != nil && d.webView.isConnected() {
-		return d.assertNotVisibleBrowser(step.Selector, timeout)
+		if res := d.assertNotVisibleBrowser(step.Selector, timeout); res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): look there, in the time left.
 	}
 
-	deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
 	pollInterval := 500 * time.Millisecond
 	bySnapshot := checksBySnapshot(step.Selector)
 	if bySnapshot {
@@ -1045,35 +1066,76 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 func (d *Driver) assertNotVisibleBrowser(sel flow.Selector, timeoutMs int) *core.CommandResult {
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
 
-	page := d.webView.rodPage()
-	if page == nil {
-		// Fallback to native polling
-		return nil
+	ask := d.pageWait
+	if ask == nil {
+		page := d.webView.rodPage()
+		if page == nil {
+			// Fallback to native polling
+			return nil
+		}
+		ask = func(_ string, _ flow.Selector, waitMs int) (bool, error) {
+			result, err := page.Timeout(time.Duration(waitMs+1000) * time.Millisecond).Evaluate(
+				rod.Eval(`(type, value, timeout) => window.__maestro.waitForNotVisible(type, value, timeout)`,
+					selectorType, selectorValue, waitMs).ByPromise(),
+			)
+			if err != nil {
+				return false, err
+			}
+			return result.Value.Bool(), nil
+		}
 	}
-	goneFromPage := func(waitMs int) bool {
-		result, err := page.Timeout(time.Duration(waitMs+1000) * time.Millisecond).Evaluate(
-			rod.Eval(`(type, value, timeout) => window.__maestro.waitForNotVisible(type, value, timeout)`,
-				selectorType, selectorValue, waitMs).ByPromise(),
-		)
-		// A failed evaluation (the page navigated) means the element is gone.
-		return err != nil || result.Value.Bool()
+	goneFromPage := func(waitMs int) (gone, left bool) {
+		gone, err := ask("waitForNotVisible", sel, waitMs)
+		if err != nil {
+			// The browser was left: the element may well be on the app's
+			// screen. Otherwise a failed evaluation (the page navigated)
+			// means the element is gone.
+			if d.browserGone() {
+				return false, true
+			}
+			return true, false
+		}
+		return gone, false
 	}
 	return d.waitGoneInBrowser(sel, timeoutMs, goneFromPage)
 }
 
+// browserGone looks again at what is in front and reports whether the driver
+// has left browser mode.
+func (d *Driver) browserGone() bool {
+	d.ensureWebViewConnection()
+	return !d.isBrowserMode()
+}
+
+// leftBrowser reports whether a page wait failed (pageErr) because the browser
+// is no longer there: the flow went back to the app and the page's connection
+// is closed. A page that is only still loading has not been left.
+func (d *Driver) leftBrowser(pageErr error) bool {
+	return pageErr != nil && !errors.Is(pageErr, errPageNotReady) && d.browserGone()
+}
+
 // waitGoneInBrowser passes once sel is gone from the page and, for a text or
 // id, from the browser's own UI too (Chrome's address bar). A screen that
-// could not be read does not count as gone.
-func (d *Driver) waitGoneInBrowser(sel flow.Selector, timeoutMs int, goneFromPage func(waitMs int) bool) *core.CommandResult {
+// could not be read does not count as gone. It returns nil when goneFromPage
+// reports the browser was left, for the caller to look in the app instead.
+func (d *Driver) waitGoneInBrowser(sel flow.Selector, timeoutMs int, goneFromPage func(waitMs int) (gone, left bool)) *core.CommandResult {
 	desc := sel.DescribeQuoted()
 	if !checksBySnapshot(sel) {
-		if goneFromPage(timeoutMs) {
+		gone, left := goneFromPage(timeoutMs)
+		if left {
+			return nil
+		}
+		if gone {
 			return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
 		}
 	} else {
 		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 		for {
-			if goneFromPage(min(browserUISliceMs, msUntil(deadline))) {
+			gone, left := goneFromPage(min(browserUISliceMs, msUntil(deadline)))
+			if left {
+				return nil
+			}
+			if gone {
 				if _, uiErr := d.findBrowserUIOnce(sel); errors.Is(uiErr, errNotInBrowserUI) {
 					return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
 				}
@@ -3506,10 +3568,18 @@ func (d *Driver) waitUntil(step *flow.WaitUntilStep) *core.CommandResult {
 
 	// Browser mode: use JS RAF-based polling (60fps in-browser, single CDP call).
 	if d.isBrowserMode() && d.webView != nil && d.webView.isConnected() {
+		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+		var res *core.CommandResult
 		if waitingForVisible {
-			return d.assertVisibleBrowser(*selector, timeoutMs)
+			res = d.assertVisibleBrowser(*selector, timeoutMs)
+		} else {
+			res = d.assertNotVisibleBrowser(*selector, timeoutMs)
 		}
-		return d.assertNotVisibleBrowser(*selector, timeoutMs)
+		if res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): wait there, in the time left.
+		timeoutMs = msUntil(deadline)
 	}
 
 	timeout := time.Duration(timeoutMs) * time.Millisecond

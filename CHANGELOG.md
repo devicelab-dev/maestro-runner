@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+**DeviceLab Android: a check right after leaving Chrome looks in the app too.** With `assertVisible`, `assertNotVisible` or `extendedWaitUntil` as the first step after Back from Chrome, the step asked the page whose connection had just closed: the visible checks failed at once with `EOF`, and `assertNotVisible` passed whatever the app showed. They now look in the app, in the time the step has left. With the browser still in front, a page that does not answer a visible check is asked again until the step's time is up.
+
 **A flow that fails in `onFlowStart` shows why in the report ([#299](https://github.com/devicelab-dev/maestro-runner/issues/299)).** The hook's steps were never written into the flow's detail, so `report.html` showed only the flow's first command, not run, with no error and no screenshot. The steps `onFlowStart` and `onFlowComplete` ran are now listed in `report.html` and Allure as a group before and after the flow's commands, each with its status, error and screenshot; JUnit attaches the failing hook step's screenshot. In `flows/flow-NNN.json` they are two new lists, `onFlowStart` and `onFlowComplete`, beside `commands`, whose entries and indexes are unchanged. After a failed `onFlowStart` the flow's own commands are `skipped`, not `pending`.
 
 **DeviceLab Android: `copyTextFrom` copies the content-desc of an element that has no text.** The step passed but copied an empty string, so labels that Compose and React Native apps expose only as a content-desc could not be copied. (#300)

@@ -286,7 +286,7 @@ func TestWaitVisibleInBrowser_CSSStaysOnPage(t *testing.T) {
 // page does not hold it, and passes when neither holds the element.
 func TestWaitGoneInBrowser_BrowserUI(t *testing.T) {
 	d := chromeDriver(&mockDeviceLabClient{})
-	gone := func(int) bool { return true }
+	gone := func(int) (bool, bool) { return true, false }
 
 	if res := d.waitGoneInBrowser(flow.Selector{ID: "url_bar"}, 500, gone); res.Success {
 		t.Error("not visible while the address bar is on screen")
@@ -299,7 +299,10 @@ func TestWaitGoneInBrowser_BrowserUI(t *testing.T) {
 		t.Errorf("id content still visible on the frame around the page: %v", res.Error)
 	}
 	// "Search" is on the page: the page decides.
-	onPage := func(waitMs int) bool { time.Sleep(time.Duration(waitMs) * time.Millisecond); return false }
+	onPage := func(waitMs int) (bool, bool) {
+		time.Sleep(time.Duration(waitMs) * time.Millisecond)
+		return false, false
+	}
 	if res := d.waitGoneInBrowser(flow.Selector{Text: "Search"}, 500, onPage); res.Success {
 		t.Error("not visible while the page still shows it")
 	}
@@ -311,7 +314,7 @@ func TestWaitGoneInBrowser_UnreadableScreen(t *testing.T) {
 	d := chromeDriver(client)
 	client.sourceFunc = func() (string, error) { return "", errors.New("agent busy") }
 
-	if res := d.waitGoneInBrowser(flow.Selector{ID: "url_bar"}, 300, func(int) bool { return true }); res.Success {
+	if res := d.waitGoneInBrowser(flow.Selector{ID: "url_bar"}, 300, func(int) (bool, bool) { return true, false }); res.Success {
 		t.Error("passed on a screen it could not read")
 	}
 }
