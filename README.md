@@ -95,7 +95,7 @@ Installs a skill that tells Claude Code (and other agents that read `SKILL.md`) 
 - **DeviceLab driver** — The default driver on Android and iOS. On Android an on-device agent over WebSocket, ~2x faster than UIAutomator2 and ~5x faster than Maestro CLI; on iOS a prebuilt XCUITest agent, on simulators and real iPhones
 - **Parallel execution** — Dynamic work distribution across devices, not static sharding. Faster devices pick up more tests automatically, so no device sits idle
 - **App install built-in** — `--app-file app.apk` installs the app before testing, so you always test the right build
-- **Wide OS compatibility** — Android 5.0+ (API 21+) and iOS 15.0+, no version restrictions
+- **Wide OS compatibility** — Android and iOS 15.0+. On Android the default DeviceLab driver is built for Android 5.0+ (API 21+) and tested from Android 7.0 (API 24); the UIAutomator2 driver needs Android 8.0+ (API 26+)
 - **Reports** — HTML, JUnit XML, and Allure-compatible reports out of the box
 - **Clear error messages** — `element not found: text="Login"` instead of `io.grpc.StatusRuntimeException: UNKNOWN`
 - **Pre-flight validation** — Catches flow errors, circular dependencies, and missing files before execution starts
