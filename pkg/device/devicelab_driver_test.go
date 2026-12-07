@@ -217,7 +217,8 @@ func TestDeviceLabStartCommand(t *testing.T) {
 	steps := []string{
 		"rm -f " + deviceLabDriverLog + ";",
 		"echo '" + testMarker + "' > " + deviceLabDriverLog + ";",
-		"nohup am instrument -w --no-hidden-api-checks " + DeviceLabDriverTest + "/" + DeviceLabDriverServer + ".DeviceLabDriverRunner",
+		`F=--no-hidden-api-checks; [ "$(getprop ro.build.version.sdk)" -lt 28 ] 2>/dev/null && F=;`,
+		"nohup am instrument -w $F " + DeviceLabDriverTest + "/" + DeviceLabDriverServer + ".DeviceLabDriverRunner",
 		">> " + deviceLabDriverLog + " 2>&1 &",
 	}
 	pos := -1
@@ -338,7 +339,7 @@ func TestWaitForDeviceLabDriverReadyHealthy(t *testing.T) {
 // asks it to listen on every interface; both go to am instrument.
 func TestDeviceLabStartCommandToken(t *testing.T) {
 	cmd := deviceLabStartCommand(testMarker, "ab12", false)
-	if !strings.Contains(cmd, "am instrument -w --no-hidden-api-checks -e token ab12 "+DeviceLabDriverTest+"/") {
+	if !strings.Contains(cmd, "am instrument -w $F -e token ab12 "+DeviceLabDriverTest+"/") {
 		t.Errorf("token not passed: %q", cmd)
 	}
 	if strings.Contains(cmd, "-e bind") {
