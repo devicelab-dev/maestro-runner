@@ -1514,14 +1514,17 @@ func (m *webViewManager) findWebOnceBrowser(sel flow.Selector) (core.Element, er
 	}
 
 	// Try JS helper first — single CDP roundtrip with visibility check.
+	// answered: the helper ran on a loaded page and found nothing.
+	answered := false
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
 	if selectorType != "" {
 		timedPage := page.Timeout(cdpCallTimeout)
 		obj, err := timedPage.Evaluate(
-			rod.Eval(`(type, value) => window.__maestro.findVisible(type, value)`,
+			rod.Eval(`(type, value) => window.__maestro.findVisible(type, value) || (`+pageReadyJS+` ? null : undefined)`,
 				selectorType, selectorValue).ByObject(),
 		)
-		if err == nil {
+		answered = pageSaidNotHere(obj, err)
+		if err == nil && obj.ObjectID != "" {
 			elem, err := timedPage.ElementFromObject(obj)
 			if err == nil {
 				info := webElementInfo(elem)
@@ -1545,8 +1548,33 @@ func (m *webViewManager) findWebOnceBrowser(sel flow.Selector) (core.Element, er
 		return nil, errConnectionDead
 	}
 
+	if answered {
+		return nil, fmt.Errorf("element '%s' %w (%v)", sel.Describe(), errNotOnPage, err)
+	}
 	return nil, err
 }
+
+// errNotOnPage is findWebOnceBrowser's "the page answered and does not hold
+// the element", apart from a page that could not be asked (loading, a CDP
+// error). Only then may the browser's own UI answer for a selector.
+var errNotOnPage = errors.New("not on the page")
+
+// pageReadyJS is true in a page whose answer counts: its document is parsed
+// and it is not the about:blank a tab shows before a link's page commits.
+// Right after openLink a page that is still loading answers "not here" for
+// everything.
+const pageReadyJS = `(document.readyState !== 'loading' && location.href !== 'about:blank')`
+
+// pageSaidNotHere reports whether a lookup that returns the element, null
+// when a ready page does not hold it, or undefined when the page is not ready
+// (pageReadyJS) came back null.
+func pageSaidNotHere(obj *proto.RuntimeRemoteObject, err error) bool {
+	return err == nil && obj != nil && obj.ObjectID == "" && obj.Subtype == proto.RuntimeRemoteObjectSubtypeNull
+}
+
+// errPageNotReady is a page wait that ended unseen on a page that is still
+// loading: not an answer the browser's own UI may stand in for.
+var errPageNotReady = errors.New("the page is still loading")
 
 // browserSelectorTypeValue maps a flow.Selector to (type, value) for the
 // browser-side __maestro JS helper. Returns ("", "") for unsupported selectors.

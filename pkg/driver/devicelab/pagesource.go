@@ -405,7 +405,8 @@ func FilterAbove(elements []*ParsedElement, anchor *ParsedElement) []*ParsedElem
 	return result
 }
 
-// FilterLeftOf returns elements left of the anchor element.
+// FilterLeftOf returns elements left of the anchor element, nearest to the
+// anchor's centre first (see sortByCenterDistance).
 func FilterLeftOf(elements []*ParsedElement, anchor *ParsedElement) []*ParsedElement {
 	anchorLeft := anchor.Bounds.X
 	var result []*ParsedElement
@@ -418,11 +419,12 @@ func FilterLeftOf(elements []*ParsedElement, anchor *ParsedElement) []*ParsedEle
 		}
 	}
 
-	sortByDistanceXReverse(result, anchorLeft)
+	sortByCenterDistance(result, anchor)
 	return result
 }
 
-// FilterRightOf returns elements right of the anchor element.
+// FilterRightOf returns elements right of the anchor element, nearest to the
+// anchor's centre first (see sortByCenterDistance).
 func FilterRightOf(elements []*ParsedElement, anchor *ParsedElement) []*ParsedElement {
 	anchorRight := anchor.Bounds.X + anchor.Bounds.Width
 	var result []*ParsedElement
@@ -434,7 +436,7 @@ func FilterRightOf(elements []*ParsedElement, anchor *ParsedElement) []*ParsedEl
 		}
 	}
 
-	sortByDistanceX(result, anchorRight)
+	sortByCenterDistance(result, anchor)
 	return result
 }
 
@@ -535,24 +537,24 @@ func sortByDistanceYReverse(elements []*ParsedElement, refY int) {
 	}
 }
 
-func sortByDistanceX(elements []*ParsedElement, refX int) {
-	for i := 0; i < len(elements); i++ {
-		for j := i + 1; j < len(elements); j++ {
-			distI := elements[i].Bounds.X - refX
-			distJ := elements[j].Bounds.X - refX
-			if distJ < distI {
-				elements[i], elements[j] = elements[j], elements[i]
-			}
-		}
+// sortByCenterDistance orders elements by the distance from their centre to
+// the anchor's centre, nearest first, as Maestro orders relative matches and
+// as the iOS driver does (devicelab_ios distance). leftOf and rightOf use it:
+// ordered by the horizontal gap alone, a control in another row that starts
+// further left wins over the one beside the anchor, so {rightOf: "Sound"}
+// in a dialog picked the navigation bar's Home button over the switch in
+// the label's own row.
+func sortByCenterDistance(elements []*ParsedElement, anchor *ParsedElement) {
+	ax := anchor.Bounds.X + anchor.Bounds.Width/2
+	ay := anchor.Bounds.Y + anchor.Bounds.Height/2
+	dist := func(e *ParsedElement) int {
+		dx := e.Bounds.X + e.Bounds.Width/2 - ax
+		dy := e.Bounds.Y + e.Bounds.Height/2 - ay
+		return dx*dx + dy*dy
 	}
-}
-
-func sortByDistanceXReverse(elements []*ParsedElement, refX int) {
 	for i := 0; i < len(elements); i++ {
 		for j := i + 1; j < len(elements); j++ {
-			distI := refX - (elements[i].Bounds.X + elements[i].Bounds.Width)
-			distJ := refX - (elements[j].Bounds.X + elements[j].Bounds.Width)
-			if distJ < distI {
+			if dist(elements[j]) < dist(elements[i]) {
 				elements[i], elements[j] = elements[j], elements[i]
 			}
 		}

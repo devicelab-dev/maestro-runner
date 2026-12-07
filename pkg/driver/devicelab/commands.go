@@ -487,10 +487,16 @@ func boundsTappable(b core.Bounds, screenW, screenH int) bool {
 
 // tapOnBrowser handles tapOn entirely via CDP for Chrome browser mode.
 func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
+	return d.tapOnBrowserWith(step, d.webView.findWebOnce)
+}
+
+// tapOnBrowserWith is tapOnBrowser with the page lookup given.
+func (d *Driver) tapOnBrowserWith(step *flow.TapOnStep, findOnPage func(flow.Selector) (core.Element, error)) *core.CommandResult {
 	timeout := d.calculateTimeout(step.IsOptional(), step.TimeoutMs)
 	deadline := time.Now().Add(timeout)
 
 	var lastErr error
+	var streak pageMissStreak
 	for time.Now().Before(deadline) {
 		d.ensureWebViewConnection()
 		// The browser is gone (back in the app): find there, in the time left.
@@ -499,7 +505,7 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 			rest.TimeoutMs = msUntil(deadline)
 			return d.tapOn(&rest)
 		}
-		webElem, err := d.webView.findWebOnce(step.Selector)
+		webElem, err := findOnPage(step.Selector)
 		if err == nil {
 			we, ok := webElem.(*WebElement)
 			if !ok {
@@ -511,12 +517,46 @@ func (d *Driver) tapOnBrowser(step *flow.TapOnStep) *core.CommandResult {
 			return successResult("Tapped on element", webElem.Info())
 		}
 		lastErr = err
+		// The page has kept answering that it does not hold it: the
+		// browser's own UI (address bar, tabs, menus). A page that could not
+		// be asked, or one that said so only just now, is waited on.
+		if streak.held(err) {
+			if info, uiErr := d.findBrowserUIOnce(step.Selector); uiErr == nil {
+				return d.tapBrowserUI(step, info)
+			} else if checksBySnapshot(step.Selector) {
+				lastErr = uiErr
+			}
+		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	if lastErr != nil {
 		return errorResult(fmt.Errorf("timeout: %w", lastErr), fmt.Sprintf("Element not found: %v", lastErr))
 	}
 	return errorResult(fmt.Errorf("element not found"), "Element not found")
+}
+
+// tapBrowserUI taps an element of the browser's own UI at its centre, or at
+// the step's point within it.
+func (d *Driver) tapBrowserUI(step *flow.TapOnStep, info *core.ElementInfo) *core.CommandResult {
+	desc := step.Selector.Describe()
+	x, y, err := core.PointInBounds(step.Point, info.Bounds)
+	if err != nil {
+		return errorResult(err, fmt.Sprintf("Invalid point coordinates: %v", err))
+	}
+	if bad := d.guardTapInjection(desc, info.Bounds, x, y); bad != nil {
+		return bad
+	}
+	if step.DurationMs > 0 || step.LongPress {
+		duration := core.LongPressMs(step.DurationMs)
+		if err := d.client.LongClick(x, y, duration); err != nil {
+			return errorResult(err, fmt.Sprintf("Failed to press for %dms: %v", duration, err))
+		}
+		return successResult("Pressed on element (browser UI)", info)
+	}
+	if err := d.clickTarget(x, y, info.Bounds, desc); err != nil {
+		return errorResult(err, fmt.Sprintf("Failed to tap at coordinates: %v", err))
+	}
+	return successResult("Tapped on element (browser UI)", info)
 }
 
 // msUntil is the time left before deadline as a step timeout, at least 1ms so
@@ -734,7 +774,14 @@ func (d *Driver) assertVisible(step *flow.AssertVisibleStep) *core.CommandResult
 		if timeout <= 0 {
 			timeout = 5000
 		}
-		return d.assertVisibleBrowser(step.Selector, timeout)
+		deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
+		if res := d.assertVisibleBrowser(step.Selector, timeout); res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): look there, in the time left.
+		rest := *step
+		rest.TimeoutMs = msUntil(deadline)
+		step = &rest
 	}
 
 	// A count assertion needs every match, not the first one — route to the
@@ -887,28 +934,90 @@ func (d *Driver) assertVisibleBrowser(sel flow.Selector, timeoutMs int) *core.Co
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
 	desc := sel.DescribeQuoted()
 
+	if d.pageWait != nil {
+		return d.waitVisibleInBrowser(sel, timeoutMs, func(waitMs int) (bool, error) {
+			return d.pageWait("waitForVisible", sel, waitMs)
+		})
+	}
 	page := d.webView.rodPage()
 	if page == nil {
 		return errorResult(fmt.Errorf("no CDP connection"), fmt.Sprintf("Element %s not visible: no CDP", desc))
 	}
-
-	result, err := page.Timeout(time.Duration(timeoutMs+1000) * time.Millisecond).Evaluate(
-		rod.Eval(`(type, value, timeout) => window.__maestro.waitForVisible(type, value, timeout)`,
-			selectorType, selectorValue, timeoutMs).ByPromise(),
-	)
-	if err != nil {
-		return errorResult(err, fmt.Sprintf("Element %s not visible: %v", desc, err))
+	onPage := func(waitMs int) (bool, error) {
+		result, err := page.Timeout(time.Duration(waitMs+1000) * time.Millisecond).Evaluate(
+			rod.Eval(`async (type, value, timeout) => (await window.__maestro.waitForVisible(type, value, timeout)) || (`+pageReadyJS+` ? false : null)`,
+				selectorType, selectorValue, waitMs).ByPromise(),
+		)
+		if err != nil {
+			return false, err
+		}
+		if result.Value.Nil() {
+			return false, errPageNotReady
+		}
+		return result.Value.Bool(), nil
 	}
+	return d.waitVisibleInBrowser(sel, timeoutMs, onPage)
+}
 
-	if result.Value.Bool() {
-		return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
+// waitVisibleInBrowser passes once onPage sees sel on the page or, after the
+// page has kept answering for browserUIAfterMiss that it does not hold sel,
+// the screen shows it in the browser's own UI (Chrome's address bar). A page
+// that could not be asked (loading) is waited on and the screen is not read.
+// A text or id waits on the page in slices and reads the screen between
+// them; other selectors are the page's alone.
+func (d *Driver) waitVisibleInBrowser(sel flow.Selector, timeoutMs int, onPage func(waitMs int) (bool, error)) *core.CommandResult {
+	desc := sel.DescribeQuoted()
+	if !checksBySnapshot(sel) {
+		seen, err := onPage(timeoutMs)
+		if d.leftBrowser(err) {
+			return nil
+		}
+		if err != nil {
+			return errorResult(err, fmt.Sprintf("Element %s not visible: %v", desc, err))
+		}
+		if seen {
+			return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
+		}
+	} else {
+		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+		var streak pageMissStreak
+		for {
+			seen, err := onPage(min(browserUISliceMs, msUntil(deadline)))
+			if seen {
+				return successResult(fmt.Sprintf("Element %s is visible", desc), nil)
+			}
+			if d.leftBrowser(err) {
+				return nil
+			}
+			// Only a page that has kept answering "not here" lets the screen
+			// answer.
+			pageErr := err
+			if pageErr == nil {
+				pageErr = errNotOnPage
+			}
+			if streak.held(pageErr) {
+				if info, uiErr := d.findBrowserUIOnce(sel); uiErr == nil {
+					return successResult(fmt.Sprintf("Element %s is visible (browser UI)", desc), info)
+				}
+			}
+			if !time.Now().Before(deadline) {
+				break
+			}
+			if err != nil {
+				// The page did not answer (navigating): do not spin on it.
+				time.Sleep(snapshotPollGap)
+			}
+		}
 	}
-
 	return errorResult(
 		fmt.Errorf("element not visible within %dms", timeoutMs),
 		fmt.Sprintf("Element %s not visible within %dms", desc, timeoutMs),
 	)
 }
+
+// browserUISliceMs is how long a browser-mode visibility check waits on the
+// page before it reads the screen for the browser's own UI.
+const browserUISliceMs = 300
 
 func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.CommandResult {
 	timeout := step.TimeoutMs
@@ -917,11 +1026,14 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 	}
 
 	// Browser mode: use JS RAF-based polling (60fps in-browser, single CDP call).
+	deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
 	if d.isBrowserMode() && d.webView != nil && d.webView.isConnected() {
-		return d.assertNotVisibleBrowser(step.Selector, timeout)
+		if res := d.assertNotVisibleBrowser(step.Selector, timeout); res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): look there, in the time left.
 	}
 
-	deadline := time.Now().Add(time.Duration(timeout) * time.Millisecond)
 	pollInterval := 500 * time.Millisecond
 	bySnapshot := checksBySnapshot(step.Selector)
 	if bySnapshot {
@@ -953,27 +1065,89 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 // element disappearing, with a single CDP roundtrip.
 func (d *Driver) assertNotVisibleBrowser(sel flow.Selector, timeoutMs int) *core.CommandResult {
 	selectorType, selectorValue := browserSelectorTypeValue(sel)
+
+	ask := d.pageWait
+	if ask == nil {
+		page := d.webView.rodPage()
+		if page == nil {
+			// Fallback to native polling
+			return nil
+		}
+		ask = func(_ string, _ flow.Selector, waitMs int) (bool, error) {
+			result, err := page.Timeout(time.Duration(waitMs+1000) * time.Millisecond).Evaluate(
+				rod.Eval(`(type, value, timeout) => window.__maestro.waitForNotVisible(type, value, timeout)`,
+					selectorType, selectorValue, waitMs).ByPromise(),
+			)
+			if err != nil {
+				return false, err
+			}
+			return result.Value.Bool(), nil
+		}
+	}
+	goneFromPage := func(waitMs int) (gone, left bool) {
+		gone, err := ask("waitForNotVisible", sel, waitMs)
+		if err != nil {
+			// The browser was left: the element may well be on the app's
+			// screen. Otherwise a failed evaluation (the page navigated)
+			// means the element is gone.
+			if d.browserGone() {
+				return false, true
+			}
+			return true, false
+		}
+		return gone, false
+	}
+	return d.waitGoneInBrowser(sel, timeoutMs, goneFromPage)
+}
+
+// browserGone looks again at what is in front and reports whether the driver
+// has left browser mode.
+func (d *Driver) browserGone() bool {
+	d.ensureWebViewConnection()
+	return !d.isBrowserMode()
+}
+
+// leftBrowser reports whether a page wait failed (pageErr) because the browser
+// is no longer there: the flow went back to the app and the page's connection
+// is closed. A page that is only still loading has not been left.
+func (d *Driver) leftBrowser(pageErr error) bool {
+	return pageErr != nil && !errors.Is(pageErr, errPageNotReady) && d.browserGone()
+}
+
+// waitGoneInBrowser passes once sel is gone from the page and, for a text or
+// id, from the browser's own UI too (Chrome's address bar). A screen that
+// could not be read does not count as gone. It returns nil when goneFromPage
+// reports the browser was left, for the caller to look in the app instead.
+func (d *Driver) waitGoneInBrowser(sel flow.Selector, timeoutMs int, goneFromPage func(waitMs int) (gone, left bool)) *core.CommandResult {
 	desc := sel.DescribeQuoted()
-
-	page := d.webView.rodPage()
-	if page == nil {
-		// Fallback to native polling
-		return nil
+	if !checksBySnapshot(sel) {
+		gone, left := goneFromPage(timeoutMs)
+		if left {
+			return nil
+		}
+		if gone {
+			return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
+		}
+	} else {
+		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+		for {
+			gone, left := goneFromPage(min(browserUISliceMs, msUntil(deadline)))
+			if left {
+				return nil
+			}
+			if gone {
+				if _, uiErr := d.findBrowserUIOnce(sel); errors.Is(uiErr, errNotInBrowserUI) {
+					return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
+				}
+				if time.Now().Before(deadline) {
+					time.Sleep(snapshotPollGap)
+				}
+			}
+			if !time.Now().Before(deadline) {
+				break
+			}
+		}
 	}
-
-	result, err := page.Timeout(time.Duration(timeoutMs+1000) * time.Millisecond).Evaluate(
-		rod.Eval(`(type, value, timeout) => window.__maestro.waitForNotVisible(type, value, timeout)`,
-			selectorType, selectorValue, timeoutMs).ByPromise(),
-	)
-	if err != nil {
-		// JS evaluation failed (e.g. page navigated) — element is gone
-		return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
-	}
-
-	if result.Value.Bool() {
-		return successResult(fmt.Sprintf("Element %s is not visible", desc), nil)
-	}
-
 	return errorResult(
 		fmt.Errorf("element is still visible after %dms", timeoutMs),
 		fmt.Sprintf("Element %s is still visible", desc),
@@ -3394,10 +3568,18 @@ func (d *Driver) waitUntil(step *flow.WaitUntilStep) *core.CommandResult {
 
 	// Browser mode: use JS RAF-based polling (60fps in-browser, single CDP call).
 	if d.isBrowserMode() && d.webView != nil && d.webView.isConnected() {
+		deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+		var res *core.CommandResult
 		if waitingForVisible {
-			return d.assertVisibleBrowser(*selector, timeoutMs)
+			res = d.assertVisibleBrowser(*selector, timeoutMs)
+		} else {
+			res = d.assertNotVisibleBrowser(*selector, timeoutMs)
 		}
-		return d.assertNotVisibleBrowser(*selector, timeoutMs)
+		if res != nil {
+			return res
+		}
+		// The browser is gone (back in the app): wait there, in the time left.
+		timeoutMs = msUntil(deadline)
 	}
 
 	timeout := time.Duration(timeoutMs) * time.Millisecond

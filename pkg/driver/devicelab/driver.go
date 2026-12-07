@@ -118,6 +118,10 @@ type Driver struct {
 	// mid-flow death can be explained rather than surfacing as "not found".
 	currentAppID string
 
+	// pageWait stands in for the page's wait helpers in tests; nil asks the
+	// page over CDP.
+	pageWait func(helper string, sel flow.Selector, waitMs int) (bool, error)
+
 	// Parent context for element-finding operations (nil = context.Background())
 	ctx context.Context
 
@@ -1085,6 +1089,116 @@ func (d *Driver) isBrowserMode() bool {
 	return d.knownCDPType == "browser"
 }
 
+// browserPageClass is the class a browser's page reports in the
+// accessibility tree. Chrome and the Chromium browsers put the page under one
+// node of this class; their own UI (address bar, tabs, menus, the new tab
+// page) sits outside it.
+const browserPageClass = "android.webkit.WebView"
+
+// findBrowserUIOnce reads the screen once and returns the first element
+// matching sel that is on screen and outside the browser's page: the
+// browser's own UI, which CDP does not see (Chrome's address bar,
+// com.android.chrome:id/url_bar). The page is left to CDP, so a text on the
+// page is not looked up twice. Text and id selectors only.
+func (d *Driver) findBrowserUIOnce(sel flow.Selector) (*core.ElementInfo, error) {
+	if !checksBySnapshot(sel) {
+		return nil, fmt.Errorf("element '%s' not found via CDP: %w", sel.Describe(), errNotInBrowserUI)
+	}
+	xml, err := d.screenXML()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the screen: %w", err)
+	}
+	elements, err := ParsePageSource(xml)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse the screen: %w", err)
+	}
+	for _, e := range FilterBySelector(elements, sel) {
+		if e.Bounds.Width <= 0 || e.Bounds.Height <= 0 || inBrowserPage(e) || holdsBrowserPage(e) {
+			continue
+		}
+		c := GetClickableElement(e)
+		if holdsBrowserPage(c) {
+			c = e
+		}
+		return &core.ElementInfo{
+			Text:    e.Text,
+			Bounds:  core.Bounds{X: c.Bounds.X, Y: c.Bounds.Y, Width: c.Bounds.Width, Height: c.Bounds.Height},
+			Enabled: e.Enabled,
+			Visible: true,
+		}, nil
+	}
+	return nil, fmt.Errorf("element '%s' not found via CDP or in the browser's own UI: %w", sel.Describe(), errNotInBrowserUI)
+}
+
+// errNotInBrowserUI is findBrowserUIOnce's "read the screen, no match",
+// apart from a screen it could not read.
+var errNotInBrowserUI = errors.New("not in the browser's UI")
+
+// inBrowserPage reports whether e is the browser's page node or inside it.
+func inBrowserPage(e *ParsedElement) bool {
+	for p := e; p != nil; p = p.Parent {
+		if p.ClassName == browserPageClass {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsBrowserPage reports whether the page node is inside e: a container
+// such as the android:id/content frame around the page, which is not the
+// browser's own UI. Its centre lands on the page.
+func holdsBrowserPage(e *ParsedElement) bool {
+	for _, c := range e.Children {
+		if c.ClassName == browserPageClass || holdsBrowserPage(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// browserUIAfterMiss is how long the page must keep answering that it does
+// not hold a selector before the browser's own UI may answer for it. A page
+// that draws its content from script a moment after it loaded (most
+// single-page apps) says "not here" in that gap; until then a page "Home"
+// link or menu_button keeps first claim over Chrome's Home button or menu.
+const browserUIAfterMiss = time.Second
+
+// pageMissStreak is how long the page has said, without a break, that it
+// does not hold the selector one step is looking for.
+type pageMissStreak struct {
+	since time.Time
+}
+
+// held records one page answer (pageErr) and reports whether the page has now
+// said "not here" (errNotOnPage) for browserUIAfterMiss without a break. Any
+// other answer (a page that could not be asked) starts the streak over.
+func (s *pageMissStreak) held(pageErr error) bool {
+	if !errors.Is(pageErr, errNotOnPage) {
+		s.since = time.Time{}
+		return false
+	}
+	now := time.Now()
+	if s.since.IsZero() {
+		s.since = now
+	}
+	return now.Sub(s.since) >= browserUIAfterMiss
+}
+
+// browserUIOnPageMiss looks sel up in the browser's own UI only once the page
+// has answered for browserUIAfterMiss that it does not hold it (streak). A
+// page that could not be asked (still loading, a CDP error, no connection),
+// or one that said "not here" only just now, is waited on, not answered for
+// by a node on the screen.
+func (d *Driver) browserUIOnPageMiss(sel flow.Selector, pageErr error, streak *pageMissStreak) (*core.ElementInfo, error) {
+	if pageErr == nil {
+		pageErr = errors.New("no CDP connection")
+	}
+	if !streak.held(pageErr) {
+		return nil, fmt.Errorf("element '%s' not found via CDP: %w", sel.Describe(), pageErr)
+	}
+	return d.findBrowserUIOnce(sel)
+}
+
 // ============================================================================
 // Element Finding
 // ============================================================================
@@ -1206,6 +1320,7 @@ func (d *Driver) findElementDirectWithContext(ctx context.Context, sel flow.Sele
 	// holding the text (#188).
 
 	var lastErr error
+	var streak pageMissStreak
 	for {
 		select {
 		case <-ctx.Done():
@@ -1218,6 +1333,7 @@ func (d *Driver) findElementDirectWithContext(ctx context.Context, sel flow.Sele
 			d.ensureWebViewConnection()
 
 			// Try Rod/CDP first (one shot) — if WebView is connected
+			var pageErr error
 			if d.webView != nil && d.webView.isConnected() {
 				cdpStart := time.Now()
 				webElem, err := d.webView.findWebOnce(sel)
@@ -1227,11 +1343,18 @@ func (d *Driver) findElementDirectWithContext(ctx context.Context, sel flow.Sele
 					return nil, webElem.Info(), nil
 				}
 				logger.Debug("[CDP] findWebOnce miss: %s (%v)", sel.Describe(), cdpDur)
+				pageErr = err
 			}
 
-			// Browser mode: skip native strategies — all content is web
+			// Browser mode: the page is CDP's; only the browser's own UI is
+			// looked up natively, once the page has kept saying it does not
+			// hold sel.
 			if d.isBrowserMode() {
-				lastErr = fmt.Errorf("element '%s' not found via CDP", sel.Describe())
+				info, err := d.browserUIOnPageMiss(sel, pageErr, &streak)
+				if err == nil {
+					return nil, info, nil
+				}
+				lastErr = err
 				time.Sleep(100 * time.Millisecond)
 				continue
 			}
@@ -1343,6 +1466,7 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 
 	// Single polling loop with context deadline
 	var lastErr error
+	var streak pageMissStreak
 	for {
 		select {
 		case <-ctx.Done():
@@ -1362,6 +1486,7 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 			d.ensureWebViewConnection()
 
 			// Try Rod/CDP first (one shot, ~20ms) — if WebView is connected
+			var pageErr error
 			if d.webView != nil && d.webView.isConnected() {
 				cdpStart := time.Now()
 				webElem, err := d.webView.findWebOnce(sel)
@@ -1371,11 +1496,18 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 					return nil, webElem.Info(), nil
 				}
 				logger.Debug("[CDP] findWebOnce miss: %s (%v)", sel.Describe(), cdpDur)
+				pageErr = err
 			}
 
-			// Browser mode: skip native strategies — all content is web
+			// Browser mode: the page is CDP's; only the browser's own UI is
+			// looked up natively, once the page has kept saying it does not
+			// hold sel.
 			if d.isBrowserMode() {
-				lastErr = fmt.Errorf("element '%s' not found via CDP", sel.Describe())
+				info, err := d.browserUIOnPageMiss(sel, pageErr, &streak)
+				if err == nil {
+					return nil, info, nil
+				}
+				lastErr = err
 				time.Sleep(100 * time.Millisecond)
 				continue
 			}
@@ -1431,7 +1563,9 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*uiautomator2.Element, *cor
 		logger.Debug("[CDP] findWebOnce miss in findElementOnce: %s — %v", sel.Describe(), err)
 	}
 
-	// Browser mode: skip all native strategies — all content is web
+	// Browser mode: skip all native strategies. One look cannot tell a page
+	// that draws sel a moment later from one that never holds it, so the
+	// browser's own UI is left to the finds that wait (browserUIAfterMiss).
 	if d.isBrowserMode() {
 		return nil, nil, fmt.Errorf("element '%s' not found via CDP", sel.Describe())
 	}

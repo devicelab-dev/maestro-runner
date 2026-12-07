@@ -307,30 +307,43 @@ func TestSortByDistanceYReverse(t *testing.T) {
 	}
 }
 
-func TestSortByDistanceX(t *testing.T) {
+func TestSortByCenterDistance(t *testing.T) {
+	anchor := makeElement(100, 100, 20, 20, 0) // centre (110, 110)
 	elems := []*ParsedElement{
-		makeElement(200, 0, 10, 10, 0),
-		makeElement(50, 0, 10, 10, 0),
-		makeElement(100, 0, 10, 10, 0),
+		makeElement(300, 100, 20, 20, 0), // centre (310, 110): 200 away
+		makeElement(130, 400, 20, 20, 0), // centre (140, 410): ~301 away
+		makeElement(200, 100, 20, 20, 0), // centre (210, 110): 100 away
 	}
-	sortByDistanceX(elems, 50)
-	wantOrder := []int{50, 100, 200}
-	for i, w := range wantOrder {
+	sortByCenterDistance(elems, anchor)
+	wantX := []int{200, 300, 130}
+	for i, w := range wantX {
 		if elems[i].Bounds.X != w {
-			t.Errorf("sortByDistanceX[%d].X = %d, want %d", i, elems[i].Bounds.X, w)
+			t.Errorf("sortByCenterDistance[%d].X = %d, want %d", i, elems[i].Bounds.X, w)
 		}
 	}
 }
 
-func TestSortByDistanceXReverse(t *testing.T) {
-	elems := []*ParsedElement{
-		makeElement(0, 0, 50, 10, 0), // right = 50
-		makeElement(0, 0, 90, 10, 0), // right = 90 — closest to anchorLeft=100
-		makeElement(0, 0, 10, 10, 0), // right = 10
+// A switch in the label's own row wins over a control in another row that
+// starts nearer on the x axis: the navigation bar's Home button, seen with a
+// dialog's first row on a Galaxy Note20 (1080x2400).
+func TestFilterRightOfPrefersSameRow(t *testing.T) {
+	label := makeElement(136, 986, 80, 53, 0)         // "Sound", left in a dialog
+	home := makeElement(420, 2265, 239, 135, 0)       // navigation bar Home, x gap 204
+	rowSwitch := makeElement(830, 948, 135, 135, 0)   // switch beside the label, x gap 614
+	nextSwitch := makeElement(830, 1132, 135, 135, 0) // switch of the row below
+	got := FilterRightOf([]*ParsedElement{home, nextSwitch, rowSwitch}, label)
+	if len(got) != 3 || got[0] != rowSwitch {
+		t.Fatalf("FilterRightOf first = %+v, want the switch in the label's row", got[0].Bounds)
 	}
-	sortByDistanceXReverse(elems, 100)
-	if elems[0].Bounds.Width != 90 {
-		t.Errorf("closest right=90 should be first, got %d", elems[0].Bounds.Width)
+}
+
+func TestFilterLeftOfPrefersSameRow(t *testing.T) {
+	icon := makeElement(900, 966, 80, 52, 0)      // anchor on the right
+	far := makeElement(400, 235, 100, 81, 0)      // another row, right edge 500
+	rowLabel := makeElement(100, 966, 300, 52, 0) // same row, right edge 400
+	got := FilterLeftOf([]*ParsedElement{far, rowLabel}, icon)
+	if len(got) != 2 || got[0] != rowLabel {
+		t.Fatalf("FilterLeftOf first = %+v, want the element in the anchor's row", got[0].Bounds)
 	}
 }
 
