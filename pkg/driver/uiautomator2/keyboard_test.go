@@ -68,6 +68,34 @@ func TestParseKeyboardFrame(t *testing.T) {
     isOnScreen=false`,
 			want: nil,
 		},
+		{
+			name: "Android 8.1 MIUI hidden InputMethod retains full-screen mFrame",
+			input: `  Window #0 Window{928c20e u0 InputMethod}:
+    mViewVisibility=0x8 mHaveFrame=true mObscured=false
+    mGivenContentInsets=[0,677][0,0] mGivenVisibleInsets=[0,677][0,0]
+    touchable region=SkRegion((0,719,1920,1120))
+    mHasSurface=false mShownPosition=[0,42] isReadyForDisplay()=false
+    mFrame=[0,42][1920,1200] last=[0,42][1920,1200]
+    isOnScreen=false
+    isVisible=false`,
+			want: nil,
+		},
+		{
+			name: "Android <=12 visible vendor keyboard with mGivenContentInsets",
+			input: `  Window #0 Window{928c20e u0 InputMethod}:
+    mViewVisibility=0x0 mHaveFrame=true
+    mGivenContentInsets=[0,677][0,0]
+    mFrame=[0,42][1920,1200]
+    isOnScreen=true`,
+			want: &core.Bounds{X: 0, Y: 719, Width: 1920, Height: 481},
+		},
+		{
+			name: "Android <=12 full-screen bare mFrame without insets is ignored",
+			input: `  Window #0 Window{928c20e u0 InputMethod}:
+    mFrame=[0,42][1920,1200]
+    isOnScreen=true`,
+			want: nil,
+		},
 	}
 
 	for _, tt := range tests {
