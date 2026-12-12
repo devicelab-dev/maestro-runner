@@ -1681,34 +1681,31 @@ func (d *Driver) eraseTextBrowser(chars int) *core.CommandResult {
 }
 
 func (d *Driver) hideKeyboard(_ *flow.HideKeyboardStep) *core.CommandResult {
-	// The on-device agent sends KEYCODE_ESCAPE, and only while a real IME
-	// window (AccessibilityWindowInfo.TYPE_INPUT_METHOD) is up. Many keyboards
-	// ignore ESC — Samsung's HoneyBoard and the AOSP keyboard among them, in
-	// native and React Native fields alike — and the step used to pass with the
-	// keyboard still open. While the keyboard is still shown, BACK closes it
-	// and the app never sees the key; BACK only navigates when no keyboard is
-	// up, so it is sent once and only after confirming the keyboard is there
-	// (#42), as the uiautomator2 driver does.
+	// While the keyboard is shown for the focused window, BACK is taken by the
+	// keyboard and the app never sees it. ESC is not: most keyboards pass it
+	// on, and the app can act on it, closing a dialog for example (#303). So
+	// BACK is the key, sent once and only after confirming the keyboard is up
+	// and belongs to the window that has focus; with no keyboard BACK would
+	// navigate (#42).
 	if !d.isKeyboardVisible() {
 		return successResult("Keyboard not visible", nil)
 	}
+	if d.imeServesFocusedWindow() {
+		if err := d.client.PressKeyCode(uiautomator2.KeyCodeBack); err == nil && d.waitKeyboardHidden() {
+			return successResult("Keyboard hidden", nil)
+		}
+		return successResult("Hide keyboard (dismissal not confirmed)", nil)
+	}
+	// The keyboard reads as shown but not for the focused window: right after
+	// an app switch the previous app's keyboard can linger. BACK would go to
+	// the app in front and navigate it, so the agent sends ESC instead, which
+	// some keyboards honour.
+	logger.Info("[devicelab] hideKeyboard: the keyboard does not belong to the focused window — not pressing back")
 	_ = d.client.HideKeyboard()
 	if d.waitKeyboardHidden() {
 		return successResult("Keyboard hidden", nil)
 	}
-	if d.isKeyboardVisible() {
-		if !d.imeServesFocusedWindow() {
-			// Right after an app switch the previous app's keyboard can still
-			// read as shown while another app has focus: BACK would go to that
-			// app and navigate it (#42).
-			logger.Info("[devicelab] hideKeyboard: the keyboard does not belong to the focused window — not pressing back")
-			return successResult("Hide keyboard (the keyboard is not the focused app's)", nil)
-		}
-		if err := d.client.PressKeyCode(uiautomator2.KeyCodeBack); err == nil && d.waitKeyboardHidden() {
-			return successResult("Keyboard hidden (via back key)", nil)
-		}
-	}
-	return successResult("Hide keyboard (dismissal not confirmed)", nil)
+	return successResult("Hide keyboard (the keyboard is not the focused app's)", nil)
 }
 
 var (

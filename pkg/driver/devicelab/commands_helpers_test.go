@@ -1065,19 +1065,24 @@ func (c *escKeyboardClient) PressKeyCode(code int) error {
 }
 
 func TestHideKeyboard_BackOnlyWhileKeyboardIsUp(t *testing.T) {
+	back := []int{uiautomator2.KeyCodeBack}
 	for name, tc := range map[string]struct {
 		closesOnEsc bool
 		closesOnKey int
 		focusPkg    string
 		wantKeys    []int
+		wantEsc     int
 		wantMsg     string
 	}{
-		"keyboard honours ESC":        {closesOnEsc: true, wantKeys: nil, wantMsg: "Keyboard hidden"},
-		"keyboard ignores ESC (#42)":  {closesOnKey: uiautomator2.KeyCodeBack, wantKeys: []int{uiautomator2.KeyCodeBack}, wantMsg: "via back key"},
-		"keyboard ignores everything": {wantKeys: []int{uiautomator2.KeyCodeBack}, wantMsg: "not confirmed"},
+		// ESC reaches the app, which may close a dialog on it (#303), so the
+		// focused app's keyboard gets BACK and never ESC.
+		"keyboard closes on BACK": {closesOnKey: uiautomator2.KeyCodeBack, wantKeys: back, wantMsg: "Keyboard hidden"},
+		"keyboard ignores BACK":   {wantKeys: back, wantMsg: "not confirmed"},
+		"ESC is not tried first":  {closesOnEsc: true, wantKeys: back, wantMsg: "not confirmed"},
 		// Just after an app switch: the previous app's keyboard still reads
 		// as shown while another app has focus. BACK would navigate that app.
-		"keyboard left by another app": {focusPkg: "com.other", wantKeys: nil, wantMsg: "not the focused app's"},
+		"keyboard left by another app":              {focusPkg: "com.other", wantEsc: 1, wantMsg: "not the focused app's"},
+		"keyboard left by another app, honours ESC": {focusPkg: "com.other", closesOnEsc: true, wantEsc: 1, wantMsg: "Keyboard hidden"},
 	} {
 		shell := &keyboardShell{focusPkg: tc.focusPkg}
 		client := &escKeyboardClient{trackingClient: newTrackingClient(), shell: shell, closesOnEsc: tc.closesOnEsc, closesOnKey: tc.closesOnKey}
@@ -1087,11 +1092,11 @@ func TestHideKeyboard_BackOnlyWhileKeyboardIsUp(t *testing.T) {
 		if !res.Success || !strings.Contains(res.Message, tc.wantMsg) {
 			t.Errorf("%s: success=%v message %q, want %q", name, res.Success, res.Message, tc.wantMsg)
 		}
-		if client.escCount != 1 {
-			t.Errorf("%s: ESC sent %d times, want once", name, client.escCount)
+		if client.escCount != tc.wantEsc {
+			t.Errorf("%s: ESC sent %d times, want %d", name, client.escCount, tc.wantEsc)
 		}
 		if fmt.Sprint(client.pressKeyCodes) != fmt.Sprint(tc.wantKeys) {
-			t.Errorf("%s: keys %v, want %v (BACK once, only while the keyboard is up)", name, client.pressKeyCodes, tc.wantKeys)
+			t.Errorf("%s: keys %v, want %v (BACK once, only for the focused app's keyboard)", name, client.pressKeyCodes, tc.wantKeys)
 		}
 	}
 }

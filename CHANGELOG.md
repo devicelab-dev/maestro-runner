@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+**DeviceLab Android: `hideKeyboard` no longer sends Escape to the app ([#303](https://github.com/devicelab-dev/maestro-runner/issues/303)).** The step sent Escape first, and most keyboards pass that key on to the app, which can act on it: a dialog that closes on Escape closed with the keyboard, and the next step failed. While the keyboard is shown for the focused app the step now sends Back once, which the keyboard takes and the app never sees. Back is still never sent with no keyboard up. Escape is kept only for a keyboard left on screen by another app.
+
+**UIAutomator2 driver: a hidden keyboard no longer blocks taps and asserts on Android 12 and older ([#304](https://github.com/devicelab-dev/maestro-runner/pull/304)).** On some devices (a Xiaomi tablet on Android 8.1, for one) the hidden keyboard window keeps a full-screen frame, and every `tapOn` and `assertVisible` below the status bar failed with "keyboard is covering it". The keyboard's frame is now read as the DeviceLab driver reads it: a hidden window is skipped, and a full-screen frame is cut down by its content insets. Thanks to @darkmanno6.
+
 **DeviceLab Android: a check right after leaving Chrome looks in the app too.** With `assertVisible`, `assertNotVisible` or `extendedWaitUntil` as the first step after Back from Chrome, the step asked the page whose connection had just closed: the visible checks failed at once with `EOF`, and `assertNotVisible` passed whatever the app showed. They now look in the app, in the time the step has left. With the browser still in front, a page that does not answer a visible check is asked again until the step's time is up.
 
 **DeviceLab Android: the driver starts on Android 8.1 and older ([#301](https://github.com/devicelab-dev/maestro-runner/issues/301)).** It was started with `am instrument --no-hidden-api-checks`, an option that exists only from Android 9 (API 28), so on an older device the start failed with `Unknown option: --no-hidden-api-checks` before the first step. The option is now left out below API 28.
