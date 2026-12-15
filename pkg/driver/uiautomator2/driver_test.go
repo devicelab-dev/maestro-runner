@@ -794,6 +794,54 @@ func TestWaitForAnimationToEnd_HonoursTimeout(t *testing.T) {
 	}
 }
 
+func TestWaitForAnimationToEnd_RetriesAFailedScreenshot(t *testing.T) {
+	// One capture fails while a window is redrawn; the next round settles
+	// the wait instead of the step failing the flow (#305).
+	img := encodeTinyPNG(t, 10, 10, 0x80)
+	var calls int
+	client := &MockUIA2Client{
+		screenshotFunc: func() ([]byte, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("surface not ready")
+			}
+			return img, nil
+		},
+	}
+	driver := New(client, nil, nil)
+
+	step := &flow.WaitForAnimationToEndStep{}
+	step.TimeoutMs = 3000
+	step.StepType = flow.StepWaitForAnimationToEnd
+
+	result := driver.Execute(step)
+	if !result.Success || !strings.Contains(result.Message, "Animation ended") {
+		t.Errorf("success=%v message %q, want the wait to settle after the failed screenshot", result.Success, result.Message)
+	}
+}
+
+func TestWaitForAnimationToEnd_NoScreenshotAtAllFails(t *testing.T) {
+	// Nothing was compared in the whole wait: the step fails with the
+	// capture error, after trying until its timeout.
+	client := &MockUIA2Client{
+		screenshotFunc: func() ([]byte, error) { return nil, errors.New("screenshot blocked") },
+	}
+	driver := New(client, nil, nil)
+
+	step := &flow.WaitForAnimationToEndStep{}
+	step.TimeoutMs = 600
+	step.StepType = flow.StepWaitForAnimationToEnd
+
+	start := time.Now()
+	result := driver.Execute(step)
+	if result.Success || !strings.Contains(result.Message, "screenshot blocked") {
+		t.Errorf("success=%v message %q, want a failure naming the screenshot error", result.Success, result.Message)
+	}
+	if waited := time.Since(start); waited < 500*time.Millisecond {
+		t.Errorf("gave up after %v, want it to keep trying until the 600ms timeout", waited)
+	}
+}
+
 // encodeTinyPNG produces a small solid-fill PNG. Used to drive the
 // screenshot-comparison animation loop deterministically.
 func encodeTinyPNG(t *testing.T, w, h int, gray byte) []byte {
