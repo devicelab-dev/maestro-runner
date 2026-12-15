@@ -50,7 +50,7 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 	// element the keyboard leaves showing, so only a fully covered element
 	// fails there; every other tap aims at the centre.
 	agentPlaced := (step.Selector.Text != "" || step.Selector.ID != "") && step.Point == "" &&
-		!step.Selector.HasRelativeSelector() && !step.Selector.HasNonZeroIndex() && !d.isBrowserMode()
+		!step.Selector.HasRelativeSelector() && !step.Selector.HasIndex() && !d.isBrowserMode()
 	covering := keyboardStillCovering
 	if agentPlaced {
 		covering = keyboardCoversAll
@@ -65,10 +65,16 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 	// selectors through this path gives them the same tree-signature
 	// settle that text selectors get (agent's findAndClick → findElement
 	// with settle=true), so id taps don't fire mid-animation. The agent taps
-	// its first match, so a non-zero index goes to the page-source lookup
-	// below, which counts matches by position (#260).
+	// a match of its own choosing, clickable ones first, so a written index
+	// goes to the page-source lookup below, which counts matches by position
+	// (#260), index 0 included (#306). In a browser the page is asked over
+	// CDP, which reads the index itself; only a non-zero one leaves here.
+	indexByPosition := step.Selector.HasIndex()
+	if d.isBrowserMode() {
+		indexByPosition = step.Selector.HasNonZeroIndex()
+	}
 	if (step.Selector.Text != "" || step.Selector.ID != "") && step.Point == "" &&
-		!step.Selector.HasRelativeSelector() && !step.Selector.HasNonZeroIndex() {
+		!step.Selector.HasRelativeSelector() && !indexByPosition {
 		// Browser mode: find via CDP and click via CDP
 		if d.isBrowserMode() {
 			return d.tapOnBrowser(step)
