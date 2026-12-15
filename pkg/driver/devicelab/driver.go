@@ -1282,7 +1282,7 @@ func (d *Driver) findElementForTap(sel flow.Selector, optional bool, stepTimeout
 	}
 
 	// Index selectors need page source (native APIs return single match)
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementWithOptions(sel, optional, stepTimeoutMs, false, false)
 	}
 
@@ -1442,7 +1442,7 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector, 
 		}
 
 		// Handle index selectors via page source (need all matches to pick Nth)
-		if sel.HasNonZeroIndex() {
+		if sel.HasIndex() {
 			return d.findElementByPageSourceWithContext(ctx, sel)
 		}
 
@@ -1581,7 +1581,7 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*uiautomator2.Element, *cor
 	}
 
 	// Handle index selectors with single page source fetch
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementByPageSourceOnce(sel)
 	}
 
@@ -2336,7 +2336,7 @@ const snapshotPollGap = 50 * time.Millisecond
 // from one whole-screen read matched on the host. Relative, index and CSS
 // selectors keep their own paths.
 func checksBySnapshot(sel flow.Selector) bool {
-	return !sel.HasRelativeSelector() && !sel.HasNonZeroIndex() && sel.CSS == "" &&
+	return !sel.HasRelativeSelector() && !sel.HasIndex() && sel.CSS == "" &&
 		(sel.Text != "" || sel.ID != "")
 }
 

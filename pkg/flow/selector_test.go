@@ -1194,3 +1194,12 @@ func TestSelector_EffectiveNthDecimal(t *testing.T) {
 		}
 	}
 }
+
+func TestSelector_HasIndex(t *testing.T) {
+	for index, want := range map[string]bool{"": false, "  ": false, "0": true, "1": true, "-1": true, "2.0": true, "undefined": true} {
+		s := Selector{Index: index}
+		if got := s.HasIndex(); got != want {
+			t.Errorf("HasIndex()=%v, want %v for index=%q", got, want, index)
+		}
+	}
+}

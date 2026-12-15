@@ -362,7 +362,7 @@ func (d *Driver) findElement(sel flow.Selector, timeout time.Duration) (*core.El
 	}
 
 	// Index selectors need page source (native APIs return single match)
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementByPageSourceWithPolling(sel, timeout)
 	}
 
@@ -627,7 +627,7 @@ func (d *Driver) findElementForTap(sel flow.Selector, timeout time.Duration) (*c
 	}
 
 	// Index selectors need page source (native APIs return single match)
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementByPageSourceWithPolling(sel, timeout)
 	}
 
@@ -867,7 +867,7 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*core.ElementInfo, error) {
 	if sel.HasRelativeSelector() {
 		return d.findElementRelativeOnce(sel)
 	}
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementByPageSource(sel)
 	}
 	return d.findElementDirect(sel)

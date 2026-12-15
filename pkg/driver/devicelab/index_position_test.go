@@ -168,3 +168,45 @@ func TestTapOnTextIndexCountsByPosition(t *testing.T) {
 		}
 	}
 }
+
+// scheduleScreen is the #306 screen: a "Schedule" label in a header, not
+// clickable, and lower down a clickable "Schedule" button.
+const scheduleScreen = `<hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]" displayed="true" enabled="true">
+<node index="0" text="Schedule" resource-id="" class="android.widget.TextView" bounds="[40,200][400,280]" displayed="true" enabled="true"/>
+<node index="1" text="Schedule" resource-id="" class="android.widget.Button" clickable="true" bounds="[340,1800][740,1920]" displayed="true" enabled="true"/>
+</node>
+</hierarchy>`
+
+// A written index 0 counts matches by position like any other index: the
+// first "Schedule" on screen is the label, and the agent's find-and-click,
+// which prefers the clickable button below it, is not asked (#306).
+func TestTapOnTextIndexZeroCountsByPosition(t *testing.T) {
+	newDriver := func() (*Driver, *indexTapClient) {
+		c := &indexTapClient{splitClient: &splitClient{trackingClient: newTrackingClient(), snapshot: scheduleScreen, source: scheduleScreen}}
+		return New(c, &core.PlatformInfo{ScreenWidth: 1080, ScreenHeight: 2400}, &mockShell{}), c
+	}
+
+	for index, want := range map[string][2]int{"0": {220, 240}, "1": {540, 1860}} {
+		d, c := newDriver()
+		res := d.tapOn(&flow.TapOnStep{Selector: flow.Selector{Text: "Schedule", Index: index}})
+		if !res.Success {
+			t.Fatalf("index %s: %s", index, res.Message)
+		}
+		if c.findAndClick != 0 {
+			t.Errorf("index %s went to the agent's find-and-click %d times", index, c.findAndClick)
+		}
+		if len(c.clicks) != 1 || c.clicks[0] != want {
+			t.Errorf("index %s tapped %v, want %v", index, c.clicks, want)
+		}
+	}
+
+}
+
+func TestChecksBySnapshotLeavesAWrittenIndexToItsOwnPath(t *testing.T) {
+	for index, want := range map[string]bool{"": true, "0": false, "1": false} {
+		if got := checksBySnapshot(flow.Selector{Text: "Schedule", Index: index}); got != want {
+			t.Errorf("index %q: checksBySnapshot = %v, want %v", index, got, want)
+		}
+	}
+}

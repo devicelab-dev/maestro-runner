@@ -259,6 +259,15 @@ func (s *Selector) HasRelativeSelector() bool {
 		s.InsideOf != nil
 }
 
+// HasIndex reports whether the flow wrote an index, 0 included. A written
+// index changes how matches are counted: as in Maestro, clickable matches are
+// no longer preferred, a match that contains another match is dropped, and the
+// rest are counted by position on screen. A lookup that returns one match of
+// its own choosing cannot answer that, for index 0 either (#306).
+func (s *Selector) HasIndex() bool {
+	return strings.TrimSpace(s.Index) != ""
+}
+
 // HasNonZeroIndex returns true if the selector has an index that is not zero
 // (or not a whole number).
 // Used to route element finding through page source (which returns all matches)

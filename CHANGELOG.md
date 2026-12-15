@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+**A written `index: 0` counts matches by position, as every other index does ([#306](https://github.com/devicelab-dev/maestro-runner/issues/306)).** With `index: 0` the lookup took the path meant for a selector with no index, which on Android prefers a clickable match: with a label above a button of the same text, `index: 0` and `index: 1` both tapped the button. As in Maestro, any written index now drops the clickable preference and counts matches from the top of the screen, on the DeviceLab Android, UIAutomator2, WDA and Appium drivers. **Behaviour change:** a flow that writes `index: 0` and relied on the clickable match now gets the first match by position; remove the `index` to keep the old pick.
+
 **DeviceLab Android: a check right after leaving Chrome looks in the app too.** With `assertVisible`, `assertNotVisible` or `extendedWaitUntil` as the first step after Back from Chrome, the step asked the page whose connection had just closed: the visible checks failed at once with `EOF`, and `assertNotVisible` passed whatever the app showed. They now look in the app, in the time the step has left. With the browser still in front, a page that does not answer a visible check is asked again until the step's time is up.
 
 **DeviceLab Android: the driver starts on Android 8.1 and older ([#301](https://github.com/devicelab-dev/maestro-runner/issues/301)).** It was started with `am instrument --no-hidden-api-checks`, an option that exists only from Android 9 (API 28), so on an older device the start failed with `Unknown option: --no-hidden-api-checks` before the first step. The option is now left out below API 28.

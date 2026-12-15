@@ -665,7 +665,7 @@ func (d *Driver) findElementWithContext(ctx context.Context, sel flow.Selector) 
 			return nil, fmt.Errorf("element '%s' not found: %w", sel.Describe(), ctx.Err())
 		default:
 			// Try WDA strategies first (skip for index selectors — WDA returns single match)
-			if !sel.HasNonZeroIndex() {
+			if !sel.HasIndex() {
 				if info, err := d.findElementByWDA(sel); err == nil {
 					return info, nil
 				}
@@ -698,7 +698,7 @@ func (d *Driver) findElementForTap(sel flow.Selector, optional bool, stepTimeout
 
 	// For index selectors, use standard findElement which routes to page source
 	// (WDA native API returns single match, can't pick Nth)
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElement(sel, optional, stepTimeoutMs)
 	}
 
@@ -921,7 +921,7 @@ func (d *Driver) findElementOnce(sel flow.Selector) (*core.ElementInfo, error) {
 	}
 
 	// Handle index selectors via page source (need all matches to pick Nth)
-	if sel.HasNonZeroIndex() {
+	if sel.HasIndex() {
 		return d.findElementByPageSourceOnce(sel)
 	}
 
