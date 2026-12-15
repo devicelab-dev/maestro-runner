@@ -3640,6 +3640,10 @@ func (d *Driver) findOnceForWait(sel flow.Selector) (*core.ElementInfo, error) {
 	return info, err
 }
 
+// screenshotRetryGap is the pause before waitForAnimationToEnd asks again
+// after a screenshot that failed.
+const screenshotRetryGap = 250 * time.Millisecond
+
 func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *core.CommandResult {
 	timeoutMs := step.TimeoutMs
 	if timeoutMs <= 0 {
@@ -3656,17 +3660,28 @@ func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *co
 		logger.Debug("[devicelab] waitForAnimationToEnd: %d round(s) in %v: screenshots %v, compare %v",
 			rounds, time.Since(start).Round(time.Millisecond), shots.Round(time.Millisecond), compare.Round(time.Millisecond))
 	}()
+	// compared: one pair of screenshots was taken. shotErr: the last capture
+	// that failed.
+	compared := false
+	var shotErr error
 	for time.Now().Before(deadline) {
 		rounds++
 		t := time.Now()
 		prev, err := d.client.Screenshot()
-		if err != nil {
-			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
+		var curr []byte
+		if err == nil {
+			curr, err = d.client.Screenshot()
 		}
-		curr, err := d.client.Screenshot()
 		if err != nil {
-			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
+			// A screenshot can fail while a window is being redrawn. The
+			// step waits for the screen to settle, so it takes the next
+			// round instead of failing the flow on one bad capture (#305).
+			shotErr = err
+			logger.Debug("[devicelab] waitForAnimationToEnd: screenshot failed, trying again: %v", err)
+			time.Sleep(screenshotRetryGap)
+			continue
 		}
+		compared = true
 		shots += time.Since(t)
 		t = time.Now()
 		diff := core.ImageDifference(prev, curr)
@@ -3677,6 +3692,11 @@ func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *co
 		}
 	}
 
+	if !compared && shotErr != nil {
+		// Not one screenshot in the whole wait: nothing was compared, and the
+		// agent may have stopped answering. Passing here would hide that.
+		return errorResult(shotErr, fmt.Sprintf("Failed to take screenshot: %v", shotErr))
+	}
 	return successResult(fmt.Sprintf("Animation did not settle within %dms — continuing", timeoutMs), nil)
 }
 

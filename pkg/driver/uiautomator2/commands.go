@@ -2057,6 +2057,10 @@ func (d *Driver) waitForAnimationToEnd(step *flow.WaitForAnimationToEndStep) *co
 // "soft" — it never fails, even when the screen never stabilizes, since the
 // surrounding flow may genuinely involve an indefinite animation and we don't
 // want to block test progress.
+// screenshotRetryGap is the pause before waitForAnimationToEnd asks again
+// after a screenshot that failed.
+const screenshotRetryGap = 250 * time.Millisecond
+
 func waitForScreenStatic(d *Driver, timeoutMs int) *core.CommandResult {
 	if timeoutMs <= 0 {
 		timeoutMs = 15000
@@ -2065,15 +2069,26 @@ func waitForScreenStatic(d *Driver, timeoutMs int) *core.CommandResult {
 
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	start := time.Now()
+	// compared: one pair of screenshots was taken. shotErr: the last capture
+	// that failed.
+	compared := false
+	var shotErr error
 	for time.Now().Before(deadline) {
 		prev, err := d.client.Screenshot()
-		if err != nil {
-			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
+		var curr []byte
+		if err == nil {
+			curr, err = d.client.Screenshot()
 		}
-		curr, err := d.client.Screenshot()
 		if err != nil {
-			return errorResult(err, fmt.Sprintf("Failed to take screenshot: %v", err))
+			// A screenshot can fail while a window is being redrawn. The
+			// step waits for the screen to settle, so it takes the next
+			// round instead of failing the flow on one bad capture (#305).
+			shotErr = err
+			logger.Debug("[uiautomator2] waitForAnimationToEnd: screenshot failed, trying again: %v", err)
+			time.Sleep(screenshotRetryGap)
+			continue
 		}
+		compared = true
 		diff := core.ImageDifference(prev, curr)
 		if diff <= threshold {
 			elapsed := time.Since(start)
@@ -2081,6 +2096,11 @@ func waitForScreenStatic(d *Driver, timeoutMs int) *core.CommandResult {
 		}
 	}
 
+	if !compared && shotErr != nil {
+		// Not one screenshot in the whole wait: nothing was compared, and the
+		// agent may have stopped answering. Passing here would hide that.
+		return errorResult(shotErr, fmt.Sprintf("Failed to take screenshot: %v", shotErr))
+	}
 	return successResult(fmt.Sprintf("Animation did not settle within %dms — continuing", timeoutMs), nil)
 }
 

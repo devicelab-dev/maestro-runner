@@ -1,9 +1,12 @@
 package devicelab
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1428,15 +1431,60 @@ func TestWaitForAnimationToEnd_SettlesQuickly(t *testing.T) {
 }
 
 func TestWaitForAnimationToEnd_ScreenshotError(t *testing.T) {
+	// Not one screenshot in the whole wait: the step fails with the capture
+	// error, after trying until its timeout and not on the first error.
 	client := &screenshotClient{
 		trackingClient: newTrackingClient(),
 		err:            errors.New("screenshot blocked"),
 	}
 	driver := New(client, &core.PlatformInfo{}, &mockShell{})
-	res := driver.waitForAnimationToEnd(&flow.WaitForAnimationToEndStep{})
-	if res.Success {
-		t.Error("waitForAnimationToEnd should fail when screenshot errors")
+	start := time.Now()
+	res := driver.waitForAnimationToEnd(&flow.WaitForAnimationToEndStep{BaseStep: flow.BaseStep{TimeoutMs: 600}})
+	if res.Success || !strings.Contains(res.Message, "screenshot blocked") {
+		t.Errorf("success=%v message %q, want a failure naming the screenshot error", res.Success, res.Message)
 	}
+	if waited := time.Since(start); waited < 500*time.Millisecond {
+		t.Errorf("gave up after %v, want it to keep trying until the 600ms timeout", waited)
+	}
+}
+
+// flakyShotClient fails the screenshot whose call number is failOn (from 1),
+// and returns frame for every other.
+type flakyShotClient struct {
+	*trackingClient
+	failOn int
+	calls  int
+	frame  []byte
+}
+
+func (f *flakyShotClient) Screenshot() ([]byte, error) {
+	f.calls++
+	if f.calls == f.failOn {
+		return nil, errors.New("surface not ready")
+	}
+	return f.frame, nil
+}
+
+func TestWaitForAnimationToEnd_RetriesAFailedScreenshot(t *testing.T) {
+	// A capture that fails while a window is redrawn is not the step's
+	// failure: the next round's screenshots settle it (#305).
+	for name, failOn := range map[string]int{"first of a pair": 1, "second of a pair": 2} {
+		client := &flakyShotClient{trackingClient: newTrackingClient(), failOn: failOn, frame: tinyPNG(t)}
+		driver := New(client, &core.PlatformInfo{}, &mockShell{})
+		res := driver.waitForAnimationToEnd(&flow.WaitForAnimationToEndStep{BaseStep: flow.BaseStep{TimeoutMs: 3000}})
+		if !res.Success || !strings.Contains(res.Message, "Animation ended") {
+			t.Errorf("%s: success=%v message %q, want the wait to settle after the failed screenshot", name, res.Success, res.Message)
+		}
+	}
+}
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 // =============================================================================
