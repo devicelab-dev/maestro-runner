@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**WDA: `--launch-env NAME=value` sets an environment variable for every launch the runner makes.** It is repeatable, and covers the launch that comes with a new session as well as each `launchApp`, whose own `environment` wins for the same name. An app that iOS starts itself, for an `openLink` or a tap on its icon, does not get it. It is for what a whole run needs and a flow should not carry, such as a library search path on a real iPhone; on a simulator `launchctl setenv` could do it, and a device has no such place.
+
 **`repeat` takes `timeout:` (ms).** Once it has passed, no new round starts; the round running finishes and the step passes. It takes `${...}`. A `while` without `times` or `timeout` still stops at 1000 rounds, and now says so.
 
 **A `timeout` or a scroll `speed` may be a `${...}` expression, as in Maestro ([#279](https://github.com/devicelab-dev/maestro-runner/pull/279)).** `extendedWaitUntil`, `waitForAnimationToEnd` and `scrollUntilVisible` failed validation with one. A value that is not a number fails the step and names what it resolved to.

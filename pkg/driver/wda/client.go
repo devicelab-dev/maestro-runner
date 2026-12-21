@@ -40,6 +40,16 @@ type Client struct {
 	// hardware-keyboard Clear key (useClearTextShortcut false). On for a
 	// simulator only; NewDriver sets it from the device.
 	typedClear bool
+
+	// launchEnv is added to the environment of every app launch (--launch-env).
+	launchEnv map[string]string
+}
+
+// SetLaunchEnv adds environment variables to every launch of an app from now
+// on: the launch that comes with a new session, and each LaunchAppWithArgs,
+// whose own environment wins for the same name.
+func (c *Client) SetLaunchEnv(env map[string]string) {
+	c.launchEnv = env
 }
 
 // SourceUnreadableSince returns the last page-source error when no read
@@ -141,6 +151,9 @@ func (c *Client) CreateSession(bundleID string, alertAction string) error {
 	}
 	if alertAction != "" {
 		alwaysMatch["defaultAlertAction"] = alertAction
+	}
+	if len(c.launchEnv) > 0 { // a new session launches the app
+		alwaysMatch["environment"] = c.launchEnv
 	}
 	caps := map[string]interface{}{
 		"capabilities": map[string]interface{}{
@@ -306,6 +319,16 @@ func (c *Client) LaunchAppWithArgs(bundleID string, arguments []string, environm
 	}
 	if len(arguments) > 0 {
 		body["arguments"] = arguments
+	}
+	if len(c.launchEnv) > 0 {
+		merged := make(map[string]string, len(c.launchEnv)+len(environment))
+		for name, value := range c.launchEnv {
+			merged[name] = value
+		}
+		for name, value := range environment {
+			merged[name] = value
+		}
+		environment = merged
 	}
 	if len(environment) > 0 {
 		body["environment"] = environment

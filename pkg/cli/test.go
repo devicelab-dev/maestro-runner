@@ -618,17 +618,18 @@ type RunConfig struct {
 	NewCommandTimeout int
 
 	// Driver settings
-	WaitForIdleTimeout int    // Wait for device idle in ms (0 = disabled, default 200)
-	ConditionTimeout   int    // Default timeout (ms) for when:/while: condition checks (default 1000)
-	FindTimeout        int    // Default element find timeout (ms) for steps without one (0 = driver default)
-	DisableAnimations  bool   // Switch device animations off for the run (--disable-animations / workspace)
-	Insecure           bool   // Skip TLS verification for runScript http.* (--insecure)
-	StepDelay          int    // Pause between top-level steps in ms (0 = none)
-	TypingFrequency    int    // WDA typing frequency in keys/sec (0 = use WDA default of 60)
-	TeamID             string // Apple Development Team ID for WDA code signing
-	WDABundleID        string // Custom WDA bundle identifier
-	WDAURL             string // URL of a WDA that is already running (--wda-url)
-	ReuseWDA           bool   // Keep WDA running between runs and reuse it (--reuse-wda)
+	WaitForIdleTimeout int               // Wait for device idle in ms (0 = disabled, default 200)
+	ConditionTimeout   int               // Default timeout (ms) for when:/while: condition checks (default 1000)
+	FindTimeout        int               // Default element find timeout (ms) for steps without one (0 = driver default)
+	DisableAnimations  bool              // Switch device animations off for the run (--disable-animations / workspace)
+	Insecure           bool              // Skip TLS verification for runScript http.* (--insecure)
+	StepDelay          int               // Pause between top-level steps in ms (0 = none)
+	TypingFrequency    int               // WDA typing frequency in keys/sec (0 = use WDA default of 60)
+	TeamID             string            // Apple Development Team ID for WDA code signing
+	WDABundleID        string            // Custom WDA bundle identifier
+	WDAURL             string            // URL of a WDA that is already running (--wda-url)
+	LaunchEnv          map[string]string // Environment for every launch the runner makes on WDA (--launch-env)
+	ReuseWDA           bool              // Keep WDA running between runs and reuse it (--reuse-wda)
 
 	// Emulator/Simulator management
 	StartEmulator     string // AVD name to start (e.g., Pixel_7_API_33)
@@ -856,6 +857,11 @@ func runTest(c *cli.Context) error {
 		appID = workspaceConfig.AppID
 	}
 
+	launchEnv, err := parseLaunchEnv(takeValues(c, "launch-env"))
+	if err != nil {
+		return err
+	}
+
 	// Build run configuration
 	cfg := &RunConfig{
 		FlowPaths:          c.Args().Slice(),
@@ -898,6 +904,7 @@ func runTest(c *cli.Context) error {
 		TeamID:             getString("team-id"),
 		WDABundleID:        getString("wda-bundle-id"),
 		WDAURL:             getString("wda-url"),
+		LaunchEnv:          launchEnv,
 		ReuseWDA:           getBool("reuse-wda"),
 		StartEmulator:      getString("start-emulator"),
 		StartSimulator:     getString("start-simulator"),
@@ -2211,12 +2218,15 @@ func (e *envValues) Serialize() string { return envValuesCopy }
 // takeEnvValues returns the -e values from the command or a parent, and
 // empties them: the flag value lives in the command definition, which
 // repeated runs in one process share.
-func takeEnvValues(c *cli.Context) []string {
+func takeEnvValues(c *cli.Context) []string { return takeValues(c, "env") }
+
+// takeValues is takeEnvValues for any repeatable flag declared with envValues.
+func takeValues(c *cli.Context, name string) []string {
 	for _, ctx := range c.Lineage() {
 		if ctx == nil {
 			continue
 		}
-		if v, ok := ctx.Generic("env").(*envValues); ok && v != nil && len(*v) > 0 {
+		if v, ok := ctx.Generic(name).(*envValues); ok && v != nil && len(*v) > 0 {
 			out := append([]string(nil), *v...)
 			*v = nil
 			return out
