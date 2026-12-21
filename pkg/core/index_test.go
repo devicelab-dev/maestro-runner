@@ -158,3 +158,30 @@ func TestDeepestMatches(t *testing.T) {
 		t.Errorf("no matches: got %v", got)
 	}
 }
+
+// NearestAnchorsFirst puts the most nested anchors first and keeps document
+// order among anchors at the same depth.
+func TestNearestAnchorsFirst(t *testing.T) {
+	type node struct {
+		name   string
+		parent *node
+	}
+	root := &node{name: "root"}
+	list := &node{name: "list", parent: root}
+	rowA := &node{name: "rowA", parent: list}
+	rowB := &node{name: "rowB", parent: list}
+	title := &node{name: "title", parent: rowB}
+	parent := func(n *node) *node { return n.parent }
+
+	got := NearestAnchorsFirst([]*node{root, list, rowA, rowB, title}, parent)
+	var names []string
+	for _, n := range got {
+		names = append(names, n.name)
+	}
+	if want := "title rowA rowB list root"; strings.Join(names, " ") != want {
+		t.Errorf("order = %s, want %s", strings.Join(names, " "), want)
+	}
+	if got := NearestAnchorsFirst([]*node(nil), parent); len(got) != 0 {
+		t.Errorf("no anchors = %v, want none", got)
+	}
+}

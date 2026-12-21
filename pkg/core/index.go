@@ -139,3 +139,26 @@ func PickAnchor[E any](anchors []E, index string, bounds func(E) Bounds) ([]E, e
 	}
 	return []E{onScreen[i]}, nil
 }
+
+// NearestAnchorsFirst orders childOf anchors from the most nested to the
+// least. An anchor that is only containsDescendants (`childOf:
+// {containsDescendants: [{text: "B"}]}`) matches every element whose bounds
+// hold "B": the row "B" is in, but also the list and the root. Tried in
+// document order, the root came first and the step acted on the first match
+// on the whole screen. Tried innermost first, the first anchor with matches is
+// the nearest of them that holds a match: in a list, the row "B" is in.
+// parent returns an element's parent, or the zero value at the root.
+func NearestAnchorsFirst[T comparable](anchors []T, parent func(T) T) []T {
+	var zero T
+	depth := make(map[T]int, len(anchors))
+	for _, a := range anchors {
+		d := 0
+		for p := parent(a); p != zero; p = parent(p) {
+			d++
+		}
+		depth[a] = d
+	}
+	out := append([]T(nil), anchors...)
+	sort.SliceStable(out, func(i, j int) bool { return depth[out[i]] > depth[out[j]] })
+	return out
+}
