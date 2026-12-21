@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **A `runFlow` or `runScript` skipped by its `when:` is reported as skipped, not passed ([#275](https://github.com/devicelab-dev/maestro-runner/pull/275)).** The report could not tell a branch that did not run from one that did. The flow's own status is unchanged: a flow with a skipped step still passes. A step skipped by `platform:` no longer prints ✗ in the console.
 
+**WDA: `swipe`, `scroll` and `scrollUntilVisible` use Maestro's defaults.** A `swipe` without a `duration` rests 400 ms at its end before the finger lifts, where it rested 100 ms and flung the list further than in Maestro. `scroll` rests 333 ms (was 300), and a `scrollUntilVisible` without a `speed` scrolls at Maestro's speed 40, a 601 ms rest (was 300). A `swipe` from an element starts at the element's centre and ends at 10% or 90% of the screen, not of the element, so a swipe from a short row moves the list. **This changes existing flows:** the list coasts less after a swipe or scroll. `duration: 100` on a `swipe` and `speed: 70` on a `scroll` or `scrollUntilVisible` give the old rest. A swipe from an element also has a new path, longer than before on a small element; `distance: 0.8` gives the old one (`down` ran from 20% to 90% of the element). A swipe that sets `distance`, or a `point` on its element, starts and ends where it did.
+
 **`retryTapIfNoChange: false` reads no hierarchy.** It was treated like `true` for the reads around a tap: two hierarchy reads per tap for nothing. Unset is still off, as in Maestro.
 
 ### Added
