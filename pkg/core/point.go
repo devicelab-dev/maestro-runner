@@ -108,3 +108,31 @@ func ParsePercentageCoords(coord string) (float64, float64, error) {
 
 	return x / 100.0, y / 100.0, nil
 }
+
+// ParseSwipePoints reads a swipe's start and end into screen points.
+//
+// With a % sign in either, both are percentages of the screen. With none they
+// are points on the screen, as in Maestro: whole numbers, and an error when
+// they lie outside it (ParsePointCoords).
+//
+// Examples, on a 400x800 screen:
+//
+//	"50%, 75%", "50%, 25%"  → (200, 600), (200, 200)
+//	"200, 600", "200, 200"  → (200, 600), (200, 200)
+func ParseSwipePoints(start, end string, screenW, screenH int) (fromX, fromY, toX, toY float64, err error) {
+	parse := func(coord string) (float64, float64, error) {
+		if strings.Contains(start+end, "%") {
+			x, y, err := ParsePercentageCoords(coord)
+			return float64(screenW) * x, float64(screenH) * y, err
+		}
+		x, y, err := ParsePointCoords(coord, screenW, screenH)
+		return float64(x), float64(y), err
+	}
+	if fromX, fromY, err = parse(start); err != nil {
+		return 0, 0, 0, 0, fmt.Errorf("invalid start coordinates: %w", err)
+	}
+	if toX, toY, err = parse(end); err != nil {
+		return 0, 0, 0, 0, fmt.Errorf("invalid end coordinates: %w", err)
+	}
+	return fromX, fromY, toX, toY, nil
+}

@@ -168,19 +168,11 @@ func (d *Driver) swipe(step *flow.SwipeStep) *core.CommandResult {
 
 	// Coordinate-based swipe
 	if step.Start != "" && step.End != "" {
-		startXPct, startYPct, err := parsePercentageCoords(step.Start)
+		fromX, fromY, toX, toY, err := core.ParseSwipePoints(step.Start, step.End, w, h)
 		if err != nil {
-			return errorResult(err, "Invalid start coordinates")
+			return errorResult(err, fmt.Sprintf("Invalid swipe: %v", err))
 		}
-		endXPct, endYPct, err := parsePercentageCoords(step.End)
-		if err != nil {
-			return errorResult(err, "Invalid end coordinates")
-		}
-
-		startX := int(float64(w) * startXPct)
-		startY := int(float64(h) * startYPct)
-		endX := int(float64(w) * endXPct)
-		endY := int(float64(h) * endYPct)
+		startX, startY, endX, endY := int(fromX), int(fromY), int(toX), int(toY)
 
 		duration := step.Duration
 		if duration <= 0 {
@@ -1455,10 +1447,6 @@ func randomPersonName() string {
 }
 
 // Helpers
-
-func parsePercentageCoords(coord string) (float64, float64, error) {
-	return core.ParsePercentageCoords(coord)
-}
 
 // grantPermissions grants permissions via mobile: shell pm grant.
 // If the permissions map is provided, only those are granted (keys are permission names).

@@ -323,3 +323,26 @@ func TestSwipe_DurationIsTheRestNotAHold(t *testing.T) {
 		})
 	}
 }
+
+// A swipe's start and end are percentages with a % sign, and points on the
+// screen without one, as in Maestro.
+func TestSwipe_StartEnd(t *testing.T) {
+	info := &core.PlatformInfo{ScreenWidth: 400, ScreenHeight: 800}
+	for _, tc := range []struct{ name, start, end string }{
+		{"percentages", "50%, 75%", "50%, 25%"},
+		{"points", "200, 600", "200, 200"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := newGestureDriver(t, info, func(int) []SnapshotNode { return nil })
+			if res := d.handleSwipe(&flow.SwipeStep{Start: tc.start, End: tc.end}); !res.Success {
+				t.Fatalf("swipe failed: %s", res.Message)
+			}
+			drag := g.lastDrag(t)
+			for k, v := range map[string]float64{"x": 200, "y": 600, "x2": 200, "y2": 200} {
+				if got, _ := drag[k].(float64); got != v {
+					t.Errorf("%s = %v, want %v", k, drag[k], v)
+				}
+			}
+		})
+	}
+}
