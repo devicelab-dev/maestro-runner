@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+**WDA: `inputText` removes an `@` that a real iPhone's keyboard added.** Typing an email address on a real device sometimes leaves one more `@` in the field than was typed. It arrives up to a second after the last key, so the read-back after typing saw the right value and the flow failed later, on an address the app rejected. After text with an `@`, on a real device, the driver now reads the field until two reads 1.2 s apart agree, and if it gained an `@` clears it and types the text once more; the step's message says so. Such a step takes at least 1.2 s longer. With `retype: false` it is only noted. Text without an `@` or with a line break or tab, other added characters and simulators are unchanged.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
