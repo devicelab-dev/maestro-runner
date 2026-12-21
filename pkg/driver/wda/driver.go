@@ -1348,6 +1348,9 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector, allElements []*Parse
 		if len(anchors) == 0 {
 			return nil, notFound("anchor element not found")
 		}
+		if filterType == filterChildOf && strings.TrimSpace(anchorSelector.Index) == "" && !anchorSelector.HasElementCriteria() && len(anchorSelector.ContainsDescendants) > 0 {
+			anchors = core.NearestAnchorsFirst(anchors, elementParent)
+		}
 
 		var matchingCandidates []*ParsedElement
 		for _, anchor := range anchors {

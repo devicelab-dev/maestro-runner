@@ -936,6 +936,9 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector) (*core.ElementInfo, 
 				return nil, err
 			}
 			anchors = picked
+			if filterType == filterChildOf && strings.TrimSpace(anchorSelector.Index) == "" && !anchorSelector.HasElementCriteria() && len(anchorSelector.ContainsDescendants) > 0 {
+				anchors = core.NearestAnchorsFirst(anchors, elementParent)
+			}
 		}
 	}
 
@@ -1039,6 +1042,9 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 				return nil, nil, err
 			}
 			anchors = picked
+			if filterType == filterChildOf && strings.TrimSpace(anchorSelector.Index) == "" && !anchorSelector.HasElementCriteria() && len(anchorSelector.ContainsDescendants) > 0 {
+				anchors = core.NearestAnchorsFirst(anchors, elementParent)
+			}
 		}
 	}
 
