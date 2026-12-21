@@ -178,7 +178,8 @@ func (fr *FlowRunner) executeTapWithOptions(step flow.Step, opts tapOptions) *co
 
 	settleTimeout := opts.WaitToSettleTimeoutMs
 
-	// A driver with a native settle (DeviceLab) waits for the screen to stay
+	// A driver with a native settle (DeviceLab, and WDA, which takes two
+	// identical screenshots for it) waits for the screen to stay
 	// unchanged for tapSettleQuietMs after the tap, up to the step's timeout.
 	// Two hierarchy reads 200ms apart ended DDG privacy 9's settle after its
 	// Refresh tap about 1s in, while the page was still reloading.
