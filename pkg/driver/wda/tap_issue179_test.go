@@ -163,6 +163,68 @@ func TestSettleScreen(t *testing.T) {
 	}
 }
 
+// WaitForSettle is what a tap's waitToSettleTimeoutMs uses: it says whether
+// two screenshots in a row matched within the step's timeout. The next action
+// still settles, since the screen can start to move after this wait.
+func TestWaitForSettleComparesScreenshots(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		shot      func(i int) string // "" = the screenshot fails
+		still     bool
+		wantErr   bool
+		wantCalls int // 0 = until the timeout
+	}{
+		{"still screen", func(int) string { return "a" }, true, false, 2},
+		{"moves then rests", func(i int) string { return fmt.Sprint(min(i, 2)) }, true, false, 4},
+		{"never rests", func(i int) string { return fmt.Sprint(i) }, false, false, 0},
+		{"no screenshot", func(int) string { return "" }, false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/screenshot") {
+					t.Errorf("unexpected call: %s", r.URL.Path)
+				}
+				mu.Lock()
+				shot := tc.shot(calls)
+				calls++
+				mu.Unlock()
+				if shot == "" {
+					w.WriteHeader(http.StatusInternalServerError)
+					jsonResponse(w, map[string]interface{}{"value": map[string]interface{}{"error": "unknown error", "message": "no screenshot"}})
+					return
+				}
+				jsonResponse(w, map[string]interface{}{"value": base64.StdEncoding.EncodeToString([]byte(shot))})
+			}))
+			defer server.Close()
+			d := createTestDriver(server)
+			d.screenMayMove = true
+
+			start := time.Now()
+			still, err := d.WaitForSettle(200, 0)
+			if still != tc.still || (err != nil) != tc.wantErr {
+				t.Errorf("WaitForSettle = %v, %v, want %v and error %v", still, err, tc.still, tc.wantErr)
+			}
+			if tc.wantCalls > 0 && calls != tc.wantCalls {
+				t.Errorf("screenshots = %d, want %d", calls, tc.wantCalls)
+			}
+			if took := time.Since(start); took > 2*time.Second {
+				t.Errorf("did not stop at the timeout: %v", took)
+			}
+			if !d.screenMayMove {
+				t.Error("the next action would not settle")
+			}
+		})
+	}
+}
+
+// The executor picks a driver's own settle by this method's signature; without
+// it, waitToSettleTimeoutMs reads the page source at least four times per tap.
+var _ interface {
+	WaitForSettle(timeoutMs, quietMs int) (bool, error)
+} = (*Driver)(nil)
+
 // A step after one that can move the screen waits for it to settle; an
 // assert, or a step after one that moves nothing, does not.
 func TestExecuteSettlesOnlyAfterMovingStep(t *testing.T) {

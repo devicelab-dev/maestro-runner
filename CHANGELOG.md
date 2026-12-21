@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **`retryTapIfNoChange: false` reads no hierarchy.** It was treated like `true` for the reads around a tap: two hierarchy reads per tap for nothing. Unset is still off, as in Maestro.
 
+**WDA: `waitToSettleTimeoutMs` compares screenshots, not hierarchies.** The step read the page source at least twice before the tap and twice after it, and one read takes about two seconds on a real iPhone, so a tap with `waitToSettleTimeoutMs: 500` took some eight seconds. After the tap it now waits, up to the same timeout, for two screenshots in a row to be identical, which is how this driver already settles before a step and how Maestro first checks on iOS. Before the tap the option no longer adds a wait of its own: the driver's settle, up to 3 s after a step that can move the screen, is what remains there. `retryTapIfNoChange: true` still compares hierarchies, and settles on screenshots as well.
+
 ### Added
 
 **`repeat` takes `timeout:` (ms).** Once it has passed, no new round starts; the round running finishes and the step passes. It takes `${...}`. A `while` without `times` or `timeout` still stops at 1000 rounds, and now says so.
