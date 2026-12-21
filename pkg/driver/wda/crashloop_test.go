@@ -2,11 +2,14 @@ package wda
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/devicelab-dev/maestro-runner/pkg/core"
+	"github.com/devicelab-dev/maestro-runner/pkg/flow"
 )
 
 func TestIsAppDeathError(t *testing.T) {
@@ -122,5 +125,39 @@ func TestTrackCrashLoop_UnrelatedErrorsDoNotCount(t *testing.T) {
 	}
 	if d.crashAbortReason != "" {
 		t.Errorf("unrelated errors should not trip crash-loop; got reason: %s", d.crashAbortReason)
+	}
+}
+
+// The abort belongs to the flow whose app kept dying. The next flow on the
+// same driver launches the app again and must run its own steps; a count left
+// over from the flow before it must not shorten its own.
+func TestCrashLoopEndsWithItsFlow(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		jsonResponse(w, map[string]interface{}{"status": 0})
+	}))
+	defer server.Close()
+	d := createTestDriver(server)
+	died := &core.CommandResult{Error: fmt.Errorf("Application is not running")}
+
+	for i := 0; i < crashLoopThreshold; i++ {
+		d.trackCrashLoop(died)
+	}
+	step := &flow.InputTextStep{} // empty text passes without the device
+	if res := d.Execute(step); res.Success || !strings.Contains(res.Message, "crashing on launch") {
+		t.Fatalf("the rest of the flow must stop with the diagnosis, got: %+v", res)
+	}
+
+	d.PrepareForFlow([]flow.Step{&flow.LaunchAppStep{}})
+	if res := d.Execute(step); !res.Success {
+		t.Fatalf("the next flow was aborted too: %s", res.Message)
+	}
+
+	for i := 0; i < crashLoopThreshold-1; i++ {
+		d.trackCrashLoop(died)
+	}
+	d.PrepareForFlow(nil)
+	d.trackCrashLoop(died)
+	if d.crashAbortReason != "" {
+		t.Error("deaths counted in the flow before tripped this one's abort")
 	}
 }
