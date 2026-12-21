@@ -136,6 +136,13 @@ func NewDriver(client *Client, info *core.PlatformInfo, udid string) *Driver {
 func (d *Driver) PrepareForFlow(steps []flow.Step) {
 	d.flowPromptButtons, d.flowAnswersAnyPrompt = promptButtonsNamed(steps)
 	d.flowAnswersAlerts = d.flowAnswersAnyPrompt || len(d.flowPromptButtons) > 0
+
+	// A crash loop is diagnosed for the flow it happened in. The next flow
+	// launches the app again, so it gets its own count; if the app still dies,
+	// that flow stops after crashLoopThreshold errors of its own.
+	d.crashAbortReason = ""
+	d.appDeathCount = 0
+
 	for _, s := range steps {
 		launchApp, ok := s.(*flow.LaunchAppStep)
 		if !ok {
@@ -278,7 +285,7 @@ func (d *Driver) WaitsAroundTaps() bool { return true }
 func (d *Driver) Execute(step flow.Step) *core.CommandResult {
 	start := time.Now()
 
-	// If we've already detected a crash-loop on this driver, every
+	// If we've already detected a crash-loop in this flow, every
 	// subsequent step short-circuits with the same actionable error.
 	// Avoids spamming the user with the same diagnosis on every step.
 	if d.crashAbortReason != "" {
