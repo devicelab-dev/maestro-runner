@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+**`optional`, `label` and `platform` work on steps that have no options of their own.** `back`, `hideKeyboard`, `openNotifications`, `acceptAlert`, `dismissAlert`, `pasteText`, `clearKeychain`, `toggleAirplaneMode`, `toggleDarkMode`, `assertDarkMode`, `assertLightMode`, `removeMedia`, `clearConsoleLogs`, `assertNoJSErrors`, `resetPermissions`, `closeTab` and `clearNetworkMocks` took them without a word and dropped them, so `clearKeychain: {optional: true}` still failed the flow on a real iPhone, whose keychain cannot be cleared from outside the app. `inputRandomEmail`, `inputRandomNumber`, `inputRandomPersonName` and `inputRandomText` dropped them too, with `length`. Maestro honours `optional` and `label` on those of these steps it has. `timeout` is read as well, so `acceptAlert` and `dismissAlert` now wait as long as it says; a value of the wrong type in any of them is a parse error, as on other steps.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.

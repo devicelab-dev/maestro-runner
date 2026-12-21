@@ -382,7 +382,48 @@ func numberExpression(node *yaml.Node, key string, underscores bool) string {
 	return ""
 }
 
+// plainSteps are the steps with nothing of their own to set. Written as a map
+// they still take what every step takes: optional, label, platform, timeout.
+var plainSteps = map[StepType]func(BaseStep) Step{
+	StepBack:               func(b BaseStep) Step { return &BackStep{BaseStep: b} },
+	StepHideKeyboard:       func(b BaseStep) Step { return &HideKeyboardStep{BaseStep: b} },
+	StepOpenNotifications:  func(b BaseStep) Step { return &OpenNotificationsStep{BaseStep: b} },
+	StepAcceptAlert:        func(b BaseStep) Step { return &AcceptAlertStep{BaseStep: b} },
+	StepDismissAlert:       func(b BaseStep) Step { return &DismissAlertStep{BaseStep: b} },
+	StepPasteText:          func(b BaseStep) Step { return &PasteTextStep{BaseStep: b} },
+	StepClearKeychain:      func(b BaseStep) Step { return &ClearKeychainStep{BaseStep: b} },
+	StepToggleAirplaneMode: func(b BaseStep) Step { return &ToggleAirplaneModeStep{BaseStep: b} },
+	StepToggleDarkMode:     func(b BaseStep) Step { return &ToggleDarkModeStep{BaseStep: b} },
+	StepAssertDarkMode:     func(b BaseStep) Step { return &AssertDarkModeStep{BaseStep: b} },
+	StepAssertLightMode:    func(b BaseStep) Step { return &AssertLightModeStep{BaseStep: b} },
+	StepRemoveMedia:        func(b BaseStep) Step { return &RemoveMediaStep{BaseStep: b} },
+	StepClearConsoleLogs:   func(b BaseStep) Step { return &ClearConsoleLogsStep{BaseStep: b} },
+	StepAssertNoJSErrors:   func(b BaseStep) Step { return &AssertNoJSErrorsStep{BaseStep: b} },
+	StepResetPermissions:   func(b BaseStep) Step { return &ResetPermissionsStep{BaseStep: b} },
+	StepCloseTab:           func(b BaseStep) Step { return &CloseTabStep{BaseStep: b} },
+	StepClearNetworkMocks:  func(b BaseStep) Step { return &ClearNetworkMocksStep{BaseStep: b} },
+}
+
+// randomDataTypes is what each inputRandom<Type> step types.
+var randomDataTypes = map[StepType]string{
+	StepInputRandomEmail:      "EMAIL",
+	StepInputRandomNumber:     "NUMBER",
+	StepInputRandomPersonName: "PERSON_NAME",
+	StepInputRandomText:       "TEXT",
+}
+
 func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Step, error) {
+	if newStep, ok := plainSteps[stepType]; ok {
+		var base BaseStep
+		if valueNode.Kind == yaml.MappingNode || valueNode.Kind == yaml.AliasNode {
+			if err := valueNode.Decode(&base); err != nil {
+				return nil, wrapParseError(sourcePath, valueNode.Line, err)
+			}
+		}
+		base.StepType = stepType
+		return newStep(base), nil
+	}
+
 	switch stepType {
 	case StepTapOn:
 		var s TapOnStep
@@ -467,21 +508,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = stepType
 		return &s, nil
 
-	case StepBack:
-		return &BackStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepHideKeyboard:
-		return &HideKeyboardStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepOpenNotifications:
-		return &OpenNotificationsStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepAcceptAlert:
-		return &AcceptAlertStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepDismissAlert:
-		return &DismissAlertStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
 	case StepInputText:
 		var s InputTextStep
 		if valueNode.Kind == yaml.ScalarNode {
@@ -503,29 +529,16 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = stepType
 		return &s, nil
 
-	case StepInputRandomEmail:
-		return &InputRandomStep{
-			BaseStep: BaseStep{StepType: StepInputRandom},
-			DataType: "EMAIL",
-		}, nil
-
-	case StepInputRandomNumber:
-		return &InputRandomStep{
-			BaseStep: BaseStep{StepType: StepInputRandom},
-			DataType: "NUMBER",
-		}, nil
-
-	case StepInputRandomPersonName:
-		return &InputRandomStep{
-			BaseStep: BaseStep{StepType: StepInputRandom},
-			DataType: "PERSON_NAME",
-		}, nil
-
-	case StepInputRandomText:
-		return &InputRandomStep{
-			BaseStep: BaseStep{StepType: StepInputRandom},
-			DataType: "TEXT",
-		}, nil
+	case StepInputRandomEmail, StepInputRandomNumber, StepInputRandomPersonName, StepInputRandomText:
+		var s InputRandomStep
+		if valueNode.Kind == yaml.MappingNode || valueNode.Kind == yaml.AliasNode {
+			if err := valueNode.Decode(&s); err != nil {
+				return nil, wrapParseError(sourcePath, valueNode.Line, err)
+			}
+		}
+		s.StepType = StepInputRandom
+		s.DataType = randomDataTypes[stepType]
+		return &s, nil
 
 	case StepEraseText:
 		var s EraseTextStep
@@ -549,9 +562,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		}
 		s.StepType = stepType
 		return &s, nil
-
-	case StepPasteText:
-		return &PasteTextStep{BaseStep: BaseStep{StepType: stepType}}, nil
 
 	case StepSetClipboard:
 		var s SetClipboardStep
@@ -709,9 +719,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = stepType
 		return &s, nil
 
-	case StepClearKeychain:
-		return &ClearKeychainStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
 	case StepSetPermissions:
 		var s SetPermissionsStep
 		if err := valueNode.Decode(&s); err != nil {
@@ -777,9 +784,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = stepType
 		return &s, nil
 
-	case StepToggleAirplaneMode:
-		return &ToggleAirplaneModeStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
 	case StepSetDarkMode:
 		var s SetDarkModeStep
 		if valueNode.Kind == yaml.ScalarNode {
@@ -816,15 +820,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		}
 		s.StepType = stepType
 		return &s, nil
-
-	case StepToggleDarkMode:
-		return &ToggleDarkModeStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepAssertDarkMode:
-		return &AssertDarkModeStep{BaseStep: BaseStep{StepType: stepType}}, nil
-
-	case StepAssertLightMode:
-		return &AssertLightModeStep{BaseStep: BaseStep{StepType: stepType}}, nil
 
 	case StepTravel:
 		var s TravelStep
@@ -946,16 +941,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = StepGetConsoleLogs
 		return &s, nil
 
-	case StepClearConsoleLogs:
-		var s ClearConsoleLogsStep
-		s.StepType = StepClearConsoleLogs
-		return &s, nil
-
-	case StepAssertNoJSErrors:
-		var s AssertNoJSErrorsStep
-		s.StepType = StepAssertNoJSErrors
-		return &s, nil
-
 	case StepSetCookies:
 		var s SetCookiesStep
 		if err := valueNode.Decode(&s); err != nil {
@@ -1020,11 +1005,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		s.StepType = StepGrantPermissions
 		return &s, nil
 
-	case StepResetPermissions:
-		var s ResetPermissionsStep
-		s.StepType = StepResetPermissions
-		return &s, nil
-
 	case StepOpenTab:
 		var s OpenTabStep
 		if valueNode.Kind == yaml.ScalarNode {
@@ -1043,11 +1023,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 			return nil, wrapParseError(sourcePath, valueNode.Line, err)
 		}
 		s.StepType = StepSwitchTab
-		return &s, nil
-
-	case StepCloseTab:
-		var s CloseTabStep
-		s.StepType = StepCloseTab
 		return &s, nil
 
 	case StepMockNetwork:
@@ -1082,11 +1057,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 			return nil, wrapParseError(sourcePath, valueNode.Line, err)
 		}
 		s.StepType = StepWaitForRequest
-		return &s, nil
-
-	case StepClearNetworkMocks:
-		var s ClearNetworkMocksStep
-		s.StepType = StepClearNetworkMocks
 		return &s, nil
 
 	case StepTakeScreenshot:
@@ -1160,9 +1130,6 @@ func decodeStep(stepType StepType, valueNode *yaml.Node, sourcePath string) (Ste
 		}
 		s.StepType = stepType
 		return &s, nil
-
-	case StepRemoveMedia:
-		return &RemoveMediaStep{BaseStep: BaseStep{StepType: stepType}}, nil
 
 	case StepPressKey:
 		var s PressKeyStep
