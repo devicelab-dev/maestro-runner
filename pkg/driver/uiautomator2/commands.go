@@ -1067,7 +1067,8 @@ func (d *Driver) swipeWithMaestroCoordinates(direction string, width, height, du
 	return d.swipeWithAbsoluteCoords(startX, startY, endX, endY, durationMs)
 }
 
-// swipeWithCoordinates handles percentage-based swipe (e.g., "50%, 15%")
+// swipeWithCoordinates swipes between two coordinates, percentages ("50%, 15%")
+// or points ("540, 360")
 func (d *Driver) swipeWithCoordinates(start, end string, durationMs int) *core.CommandResult {
 	if d.device == nil {
 		return errorResult(fmt.Errorf("device not configured"), "swipe with coordinates requires device access")
@@ -1079,25 +1080,12 @@ func (d *Driver) swipeWithCoordinates(start, end string, durationMs int) *core.C
 		return errorResult(err, fmt.Sprintf("Failed to get screen size: %v", err))
 	}
 
-	// Parse start coordinates
-	startXPct, startYPct, err := parsePercentageCoords(start)
+	fromX, fromY, toX, toY, err := core.ParseSwipePoints(start, end, width, height)
 	if err != nil {
-		return errorResult(err, fmt.Sprintf("Invalid start coordinates: %v", err))
+		return errorResult(err, fmt.Sprintf("Invalid swipe: %v", err))
 	}
 
-	// Parse end coordinates
-	endXPct, endYPct, err := parsePercentageCoords(end)
-	if err != nil {
-		return errorResult(err, fmt.Sprintf("Invalid end coordinates: %v", err))
-	}
-
-	// Convert percentages to pixels
-	startX := int(float64(width) * startXPct)
-	startY := int(float64(height) * startYPct)
-	endX := int(float64(width) * endXPct)
-	endY := int(float64(height) * endYPct)
-
-	return d.swipeWithAbsoluteCoords(startX, startY, endX, endY, durationMs)
+	return d.swipeWithAbsoluteCoords(int(fromX), int(fromY), int(toX), int(toY), durationMs)
 }
 
 // swipeWithAbsoluteCoords performs swipe with absolute pixel coordinates
@@ -1118,11 +1106,6 @@ func (d *Driver) swipeWithAbsoluteCoords(startX, startY, endX, endY, durationMs 
 	}
 
 	return successResult(fmt.Sprintf("Swiped from (%d,%d) to (%d,%d)", startX, startY, endX, endY), nil)
-}
-
-// parsePercentageCoords parses "x%, y%" format into decimal fractions (0.0-1.0)
-func parsePercentageCoords(coord string) (float64, float64, error) {
-	return core.ParsePercentageCoords(coord)
 }
 
 // ============================================================================

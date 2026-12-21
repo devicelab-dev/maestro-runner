@@ -1011,39 +1011,6 @@ func TestSelectorDesc(t *testing.T) {
 	}
 }
 
-// TestParsePercentageCoords tests percentage coordinate parsing
-func TestParsePercentageCoords(t *testing.T) {
-	tests := []struct {
-		input string
-		x, y  float64
-		err   bool
-	}{
-		{"50%, 50%", 0.5, 0.5, false},
-		{"0%, 100%", 0.0, 1.0, false},
-		{"25%,75%", 0.25, 0.75, false},
-		{"invalid", 0, 0, true},
-		{"50%", 0, 0, true},
-		{"abc%, 50%", 0, 0, true},
-		{"50%, xyz%", 0, 0, true},
-	}
-
-	for _, tc := range tests {
-		x, y, err := parsePercentageCoords(tc.input)
-		if tc.err {
-			if err == nil {
-				t.Errorf("Expected error for '%s'", tc.input)
-			}
-		} else {
-			if err != nil {
-				t.Errorf("Unexpected error for '%s': %v", tc.input, err)
-			}
-			if x != tc.x || y != tc.y {
-				t.Errorf("For '%s': expected (%.2f, %.2f), got (%.2f, %.2f)", tc.input, tc.x, tc.y, x, y)
-			}
-		}
-	}
-}
-
 // TestRandomHelpers tests random generation helpers
 func TestRandomHelpers(t *testing.T) {
 	// Test randomString

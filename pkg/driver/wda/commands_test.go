@@ -2402,6 +2402,37 @@ func TestSwipeStartEndCoordinates(t *testing.T) {
 	}
 }
 
+// Without a % sign start and end are points on the screen, as in Maestro.
+func TestSwipeStartEndPoints(t *testing.T) {
+	var got map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/window/size") {
+			jsonResponse(w, map[string]interface{}{
+				"value": map[string]interface{}{"width": 390.0, "height": 844.0},
+			})
+			return
+		}
+		if strings.Contains(r.URL.Path, "/actions") {
+			body, _ := io.ReadAll(r.Body)
+			if err := json.Unmarshal(swipeBody(body), &got); err != nil {
+				t.Errorf("Failed to unmarshal body: %v", err)
+			}
+		}
+		jsonResponse(w, map[string]interface{}{"status": 0})
+	}))
+	defer server.Close()
+
+	result := createTestDriver(server).swipe(&flow.SwipeStep{Start: "195, 675", End: "190, 169"})
+	if !result.Success {
+		t.Fatalf("Expected success, got: %s", result.Message)
+	}
+	for k, want := range map[string]float64{"fromX": 195, "fromY": 675, "toX": 190, "toY": 169} {
+		if got[k] != want {
+			t.Errorf("%s = %v, want %v", k, got[k], want)
+		}
+	}
+}
+
 // TestSwipeDirectPixelCoordinates tests swipe with direct pixel coordinates.
 func TestSwipeDirectPixelCoordinates(t *testing.T) {
 	var fromX, fromY, toX, toY float64
@@ -3462,51 +3493,6 @@ func TestTapOnPointPercentageCoords(t *testing.T) {
 	// y = 844 * 0.75 = 633
 	if tapY < 632 || tapY > 634 {
 		t.Errorf("Expected tapY near 633, got: %.1f", tapY)
-	}
-}
-
-// =============================================================================
-// parsePercentageCoords tests
-// =============================================================================
-
-// TestParsePercentageCoordsTableDriven tests the parsePercentageCoords helper function with table-driven cases.
-func TestParsePercentageCoordsTableDriven(t *testing.T) {
-	tests := []struct {
-		name    string
-		input   string
-		wantX   float64
-		wantY   float64
-		wantErr bool
-	}{
-		{name: "standard", input: "50%, 50%", wantX: 0.5, wantY: 0.5},
-		{name: "no spaces", input: "25%,75%", wantX: 0.25, wantY: 0.75},
-		{name: "without percent", input: "10,20", wantX: 0.1, wantY: 0.2},
-		{name: "single value", input: "50%", wantErr: true},
-		{name: "three values", input: "50%,50%,50%", wantErr: true},
-		{name: "invalid x", input: "abc,50%", wantErr: true},
-		{name: "invalid y", input: "50%,xyz", wantErr: true},
-		{name: "empty", input: "", wantErr: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			x, y, err := parsePercentageCoords(tc.input)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("Expected error for input %q", tc.input)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Unexpected error for input %q: %v", tc.input, err)
-			}
-			if x < tc.wantX-0.001 || x > tc.wantX+0.001 {
-				t.Errorf("Expected x=%.3f, got %.3f for input %q", tc.wantX, x, tc.input)
-			}
-			if y < tc.wantY-0.001 || y > tc.wantY+0.001 {
-				t.Errorf("Expected y=%.3f, got %.3f for input %q", tc.wantY, y, tc.input)
-			}
-		})
 	}
 }
 
