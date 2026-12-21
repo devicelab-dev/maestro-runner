@@ -40,6 +40,16 @@ type Client struct {
 	// hardware-keyboard Clear key (useClearTextShortcut false). On for a
 	// simulator only; NewDriver sets it from the device.
 	typedClear bool
+
+	// extraSettings are the run's own WebDriverAgent settings (--wda-setting).
+	extraSettings map[string]interface{}
+}
+
+// SetExtraSettings gives WebDriverAgent settings to every session created from
+// now on. They take precedence: a value the driver sends for the same setting,
+// now or later in the session, is replaced by the one given here.
+func (c *Client) SetExtraSettings(settings map[string]interface{}) {
+	c.extraSettings = settings
 }
 
 // SourceUnreadableSince returns the last page-source error when no read
@@ -191,6 +201,15 @@ func (c *Client) CreateSession(bundleID string, alertAction string) error {
 		"useClearTextShortcut": !c.typedClear,
 	})
 
+	// Sent on their own, so a refused one ends the session and says why
+	// instead of taking the settings above down with it unnoticed.
+	if len(c.extraSettings) > 0 {
+		if err := c.UpdateSettings(c.extraSettings); err != nil {
+			_ = c.DeleteSession() // or the next launchApp would run on in it
+			return fmt.Errorf("WebDriverAgent refused --wda-setting: %w", err)
+		}
+	}
+
 	return nil
 }
 
@@ -237,7 +256,18 @@ func (c *Client) gesture(path string, body map[string]interface{}) error {
 
 // UpdateSettings updates WDA session settings.
 // Supports keys like shouldWaitForQuiescence, waitForIdleTimeout, etc.
+// A setting the run gives itself (SetExtraSettings) keeps the run's value.
 func (c *Client) UpdateSettings(settings map[string]interface{}) error {
+	if len(c.extraSettings) > 0 {
+		merged := make(map[string]interface{}, len(settings))
+		for name, value := range settings {
+			if own, ok := c.extraSettings[name]; ok {
+				value = own
+			}
+			merged[name] = value
+		}
+		settings = merged
+	}
 	_, err := c.post(c.sessionPath("/appium/settings"), map[string]interface{}{
 		"settings": settings,
 	})
