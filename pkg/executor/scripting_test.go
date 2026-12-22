@@ -1412,6 +1412,25 @@ func TestScriptEngine_ExpandStep_ScrollUntilVisibleDirection(t *testing.T) {
 	}
 }
 
+func TestScriptEngine_ExpandStep_TapOnPoint(t *testing.T) {
+	se := NewScriptEngine()
+	defer se.Close()
+
+	se.SetVariable("POINT", "7%,8%")
+
+	tap := &flow.TapOnStep{Point: "${POINT}"}
+	mustExpandStep(t, se, tap)
+	if tap.Point != "7%,8%" {
+		t.Errorf("TapOnStep.Point = %q, want %q", tap.Point, "7%,8%")
+	}
+
+	tapPoint := &flow.TapOnPointStep{Point: "${POINT}"}
+	mustExpandStep(t, se, tapPoint)
+	if tapPoint.Point != "7%,8%" {
+		t.Errorf("TapOnPointStep.Point = %q, want %q", tapPoint.Point, "7%,8%")
+	}
+}
+
 func TestScriptEngine_ExpandStep_SetAirplaneModeInterpolation(t *testing.T) {
 	cases := []struct {
 		offlineVar string

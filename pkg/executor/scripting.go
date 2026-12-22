@@ -959,6 +959,9 @@ func (se *ScriptEngine) ExpandStep(step flow.Step) error {
 		s.Selector = *x.selector(&s.Selector)
 	case *flow.TapOnStep:
 		s.Selector = *x.selector(&s.Selector)
+		s.Point = x.text(s.Point)
+	case *flow.TapOnPointStep:
+		s.Point = x.text(s.Point)
 	case *flow.DoubleTapOnStep:
 		s.Selector = *x.selector(&s.Selector)
 	case *flow.LongPressOnStep:
