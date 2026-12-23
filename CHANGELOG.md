@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**Experimental: flows run on apksim, the Android CLI's emulator-free Android runtime ([#307](https://github.com/devicelab-dev/maestro-runner/issues/307)).** The new `apksim` driver is picked automatically when the device is apksim; other devices are unaffected. It drives the app through apksim's control socket, which is undocumented and can change with an Android CLI update. See [docs/apksim.md](docs/apksim.md) for setup and limits.
+
 **`repeat` takes `timeout:` (ms).** Once it has passed, no new round starts; the round running finishes and the step passes. It takes `${...}`. A `while` without `times` or `timeout` still stops at 1000 rounds, and now says so.
 
 **A `timeout` or a scroll `speed` may be a `${...}` expression, as in Maestro ([#279](https://github.com/devicelab-dev/maestro-runner/pull/279)).** `extendedWaitUntil`, `waitForAnimationToEnd` and `scrollUntilVisible` failed validation with one. A value that is not a number fails the step and names what it resolved to.

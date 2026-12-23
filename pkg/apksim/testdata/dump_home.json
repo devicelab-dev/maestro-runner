@@ -1,0 +1,32 @@
+{"display": {"width": 1080, "height": 2400, "densityDpi": 420, "rotation": 0},
+ "windows": [
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity/android.view.ViewRootImpl@911f780",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+     {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+      {"class": "android.view.ViewStub", "id": "action_mode_bar_stub", "resourceId": "android:id/action_mode_bar_stub", "bounds": [0, 0, 0, 0], "visibility": "GONE", "shown": false, "enabled": true},
+      {"class": "android.widget.FrameLayout", "id": "content", "resourceId": "android:id/content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "androidx.compose.ui.platform.ComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+        {"class": "androidx.compose.ui.platform.AndroidComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "focusable": true, "enabled": true, "children": [
+         {"class": "android.view.View", "bounds": [0, 0, 0, 0], "visibility": "VISIBLE", "shown": true, "enabled": true},
+         {"virtual": true, "virtualId": 2, "class": "android.view.View", "bounds": [0, 0, 1080, 2400], "shown": true, "enabled": true, "children": [
+          {"virtual": true, "virtualId": 4, "class": "android.widget.TextView", "bounds": [42, 42, 502, 137], "shown": true, "text": "Sample Home", "enabled": true},
+          {"virtual": true, "virtualId": 5, "class": "android.view.View", "id": "nav_basics", "bounds": [42, 159, 1038, 285], "shown": true, "clickable": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 7, "class": "android.widget.TextView", "bounds": [485, 195, 596, 248], "shown": true, "text": "Basics", "enabled": true},
+           {"virtual": true, "virtualId": 1000000005, "class": "android.widget.Button", "bounds": [42, 169, 1038, 274], "shown": true, "enabled": true}
+          ]},
+          {"virtual": true, "virtualId": 8, "class": "android.view.View", "id": "nav_form", "bounds": [42, 306, 1038, 432], "shown": true, "clickable": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 10, "class": "android.widget.TextView", "bounds": [497, 342, 583, 395], "shown": true, "text": "Form", "enabled": true},
+           {"virtual": true, "virtualId": 1000000008, "class": "android.widget.Button", "bounds": [42, 316, 1038, 421], "shown": true, "enabled": true}
+          ]},
+          {"virtual": true, "virtualId": 11, "class": "android.view.View", "id": "nav_list", "bounds": [42, 453, 1038, 579], "shown": true, "clickable": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 13, "class": "android.widget.TextView", "bounds": [465, 489, 616, 542], "shown": true, "text": "Long List", "enabled": true},
+           {"virtual": true, "virtualId": 1000000011, "class": "android.widget.Button", "bounds": [42, 463, 1038, 568], "shown": true, "enabled": true}
+          ]}
+         ]}
+        ]}
+       ]}
+      ]}
+     ]}
+    ]}}
+ ]}
