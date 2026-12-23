@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**WDA: `--wda-setting name=value` passes a WebDriverAgent setting to every session.** It is repeatable and takes precedence over the value the driver sends. With `--wda-setting defaultActiveApplication=<bundle id>`, for one, WebDriverAgent reads that app's screen while it is in front: a system sheet that runs in its own process, such as the StoreKit payment sheet on iOS 27, is otherwise in no page source while the app under test is in the foreground. `true`, `false` and numbers are sent as such. A setting WebDriverAgent refuses ends the session, and `launchApp` fails with its reason; WebDriverAgent ignores a name it does not know.
+
 **`repeat` takes `timeout:` (ms).** Once it has passed, no new round starts; the round running finishes and the step passes. It takes `${...}`. A `while` without `times` or `timeout` still stops at 1000 rounds, and now says so.
 
 **A `timeout` or a scroll `speed` may be a `${...}` expression, as in Maestro ([#279](https://github.com/devicelab-dev/maestro-runner/pull/279)).** `extendedWaitUntil`, `waitForAnimationToEnd` and `scrollUntilVisible` failed validation with one. A value that is not a number fails the step and names what it resolved to.
