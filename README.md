@@ -113,6 +113,7 @@ Installs a skill that tells Claude Code (and other agents that read `SKILL.md`) 
 |--------|----------|-------------|
 | **DeviceLab** | Android | Default since v1.1.28. On-device WebSocket driver, ~2x faster than UIAutomator2. |
 | **UIAutomator2** | Android | `--driver uiautomator2`. Direct connection to the device, no external server needed. |
+| **apksim** (experimental) | Android | Picked automatically on an [apksim](docs/apksim.md) device: runs the app on macOS or Linux without an emulator. |
 | **DeviceLab** | iOS | Default since v1.1.28. The DeviceLab iOS agent, on simulators and real iPhones (real iPhones need `--team-id`). `--driver devicelab-legacy` keeps the previous runner. |
 | **WDA (WebDriverAgent)** | iOS | `--driver wda`. Supports simulators and physical devices. `--reuse-wda` leaves WebDriverAgent running between runs and reuses it. |
 | **Browser (CDP)** | Web | `--platform web`. Chrome/Chromium automation via Chrome DevTools Protocol. |
