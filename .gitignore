@@ -49,6 +49,7 @@ THIRD_PARTY_LICENSES
 # Local-only files
 BUILD_INSTRUCTIONS.md
 testdata/
+!pkg/apksim/testdata/
 /scripts/
 docs_local/
 research/

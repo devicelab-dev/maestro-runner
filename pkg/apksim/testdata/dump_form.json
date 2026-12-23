@@ -1,0 +1,35 @@
+{"display": {"width": 1080, "height": 2400, "densityDpi": 420, "rotation": 0},
+ "windows": [
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity/android.view.ViewRootImpl@e6a3426",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+     {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+      {"class": "android.view.ViewStub", "id": "action_mode_bar_stub", "resourceId": "android:id/action_mode_bar_stub", "bounds": [0, 0, 0, 0], "visibility": "GONE", "shown": false, "enabled": true},
+      {"class": "android.widget.FrameLayout", "id": "content", "resourceId": "android:id/content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "androidx.compose.ui.platform.ComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+        {"class": "androidx.compose.ui.platform.AndroidComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "focused": true, "focusable": true, "enabled": true, "children": [
+         {"class": "android.view.View", "bounds": [0, 0, 0, 0], "visibility": "VISIBLE", "shown": true, "enabled": true},
+         {"virtual": true, "virtualId": 2, "class": "android.view.View", "bounds": [0, 0, 1080, 2400], "shown": true, "enabled": true, "children": [
+          {"virtual": true, "virtualId": 24, "class": "android.widget.TextView", "bounds": [42, 42, 454, 137], "shown": true, "text": "Form Screen", "enabled": true},
+          {"virtual": true, "virtualId": 25, "class": "android.widget.EditText", "id": "name_field", "bounds": [42, 137, 1038, 305], "shown": true, "text": "Ada", "clickable": true, "enabled": true, "focused": true, "children": [
+           {"virtual": true, "virtualId": 29, "class": "android.view.View", "bounds": [42, 158, 1038, 305], "shown": true, "enabled": true},
+           {"virtual": true, "virtualId": 34, "class": "android.widget.TextView", "bounds": [84, 163, 183, 214], "shown": true, "text": "Name", "enabled": true},
+           {"virtual": true, "virtualId": 31, "class": "android.view.View", "bounds": [84, 200, 996, 263], "shown": true, "enabled": true}
+          ]},
+          {"virtual": true, "virtualId": 35, "class": "android.widget.EditText", "id": "password_field", "bounds": [42, 305, 1038, 473], "shown": true, "text": "", "clickable": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 39, "class": "android.view.View", "bounds": [42, 326, 1038, 473], "shown": true, "enabled": true},
+           {"virtual": true, "virtualId": 44, "class": "android.widget.TextView", "bounds": [84, 368, 282, 431], "shown": true, "text": "Password", "enabled": true},
+           {"virtual": true, "virtualId": 41, "class": "android.view.View", "bounds": [84, 337, 996, 463], "shown": true, "enabled": true}
+          ]},
+          {"virtual": true, "virtualId": 46, "class": "android.widget.CheckBox", "id": "agree_checkbox", "bounds": [43, 474, 169, 599], "shown": true, "checked": true, "clickable": true, "enabled": true},
+          {"virtual": true, "virtualId": 49, "class": "android.view.View", "id": "notify_switch", "bounds": [42, 599, 179, 725], "shown": true, "checked": false, "clickable": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 50, "class": "android.view.View", "bounds": [21, 599, 147, 725], "shown": true, "enabled": true},
+           {"virtual": true, "virtualId": 1000000049, "class": "android.view.View", "bounds": [42, 620, 179, 704], "shown": true, "enabled": true}
+          ]}
+         ]}
+        ]}
+       ]}
+      ]}
+     ]}
+    ]}}
+ ]}

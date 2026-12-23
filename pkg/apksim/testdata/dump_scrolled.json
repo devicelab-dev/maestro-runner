@@ -1,0 +1,20 @@
+{"display": {"width": 1080, "height": 2400, "densityDpi": 420, "rotation": 0},
+ "windows": [
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.ScrollActivity/android.view.ViewRootImpl@1",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.ScrollActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+     {"class": "android.widget.FrameLayout", "id": "content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+      {"class": "androidx.appcompat.widget.Toolbar", "id": "toolbar", "bounds": [0, 0, 1080, 200], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "android.widget.TextView", "bounds": [42, 60, 600, 140], "visibility": "VISIBLE", "shown": true, "enabled": true, "text": "Scrolled Screen"}
+      ]},
+      {"class": "android.widget.ScrollView", "id": "scroller", "bounds": [0, 200, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "android.widget.LinearLayout", "bounds": [0, -300, 1080, 2700], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+        {"class": "android.widget.Button", "id": "row_gone", "bounds": [0, -250, 1080, -50], "visibility": "VISIBLE", "shown": true, "enabled": true, "clickable": true, "text": "Gone Row"},
+        {"class": "android.widget.Button", "id": "row_partial", "bounds": [0, 100, 1080, 400], "visibility": "VISIBLE", "shown": true, "enabled": true, "clickable": true, "text": "Under Toolbar"},
+        {"class": "android.widget.Button", "id": "row_middle", "bounds": [0, 500, 1080, 700], "visibility": "VISIBLE", "shown": true, "enabled": true, "clickable": true, "text": "Middle Row"},
+        {"class": "android.widget.Button", "id": "row_bottom", "bounds": [0, 2300, 1080, 2600], "visibility": "VISIBLE", "shown": true, "enabled": true, "clickable": true, "text": "Bottom Row"}
+       ]}
+      ]}
+     ]}
+    ]}}
+ ]}
