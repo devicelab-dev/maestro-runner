@@ -1687,6 +1687,20 @@ func TestSwipe_StartEndStrings(t *testing.T) {
 	}
 }
 
+// Without a % sign start and end are points on the screen, as in Maestro.
+func TestSwipe_StartEndPoints(t *testing.T) {
+	shell := &mockShell{}
+	driver := New(newAdbSwipeClient(), &core.PlatformInfo{ScreenWidth: 1000, ScreenHeight: 2000}, shell)
+	driver.cachedScreenW, driver.cachedScreenH = 1000, 2000 // `wm size`, read once per session
+	res := driver.swipe(&flow.SwipeStep{Start: "500, 1500", End: "500, 500", Duration: 100})
+	if !res.Success {
+		t.Fatalf("swipe start/end failed: %v", res.Error)
+	}
+	if shell.commands[0] != "input swipe 500 1500 500 500 100" {
+		t.Errorf("unexpected swipe command: %s", shell.commands[0])
+	}
+}
+
 func TestSwipe_AbsoluteXY(t *testing.T) {
 	shell := &mockShell{}
 	driver := New(newAdbSwipeClient(), &core.PlatformInfo{ScreenWidth: 1000, ScreenHeight: 2000}, shell)

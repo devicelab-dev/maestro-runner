@@ -1098,20 +1098,12 @@ func (d *Driver) handleLongPress(s *flow.LongPressOnStep) *core.CommandResult {
 
 // resolveSwipeCoords converts a SwipeStep's direction OR start/end into
 // concrete from/to coords. Order of precedence matches WDA: Start/End
-// percentages first, then absolute StartX/Y/EndX/Y, then direction +
+// (percentages or points) first, then absolute StartX/Y/EndX/Y, then direction +
 // optional selector for the swipe area.
 func (d *Driver) resolveSwipeCoords(s *flow.SwipeStep) (float64, float64, float64, float64, error) {
 	w, h := d.screenDims()
 	if s.Start != "" && s.End != "" {
-		sx, sy, err := parsePercentageCoords(s.Start)
-		if err != nil {
-			return 0, 0, 0, 0, err
-		}
-		ex, ey, err := parsePercentageCoords(s.End)
-		if err != nil {
-			return 0, 0, 0, 0, err
-		}
-		return float64(w) * sx, float64(h) * sy, float64(w) * ex, float64(h) * ey, nil
+		return core.ParseSwipePoints(s.Start, s.End, w, h)
 	}
 	if s.StartX > 0 || s.StartY > 0 || s.EndX > 0 || s.EndY > 0 {
 		return float64(s.StartX), float64(s.StartY), float64(s.EndX), float64(s.EndY), nil
@@ -1174,32 +1166,6 @@ func (d *Driver) screenDims() (int, int) {
 		return d.info.ScreenWidth, d.info.ScreenHeight
 	}
 	return 0, 0
-}
-
-func parsePercentageCoords(s string) (float64, float64, error) {
-	parts := strings.Split(s, ",")
-	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("expected 'x%%, y%%' got %q", s)
-	}
-	x, err := parsePercent(parts[0])
-	if err != nil {
-		return 0, 0, err
-	}
-	y, err := parsePercent(parts[1])
-	if err != nil {
-		return 0, 0, err
-	}
-	return x, y, nil
-}
-
-func parsePercent(s string) (float64, error) {
-	s = strings.TrimSpace(s)
-	s = strings.TrimSuffix(s, "%")
-	var n float64
-	if _, err := fmt.Sscanf(s, "%f", &n); err != nil {
-		return 0, fmt.Errorf("bad percent %q: %w", s, err)
-	}
-	return n / 100, nil
 }
 
 func boolPtr(b bool) *bool { return &b }

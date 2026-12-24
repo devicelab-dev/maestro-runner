@@ -2287,22 +2287,12 @@ func (d *Driver) swipeWithCoordinates(start, end string, durationMs int) *core.C
 		return errorResult(err, fmt.Sprintf("Failed to get screen size: %v", err))
 	}
 
-	startXPct, startYPct, err := core.ParsePercentageCoords(start)
+	fromX, fromY, toX, toY, err := core.ParseSwipePoints(start, end, width, height)
 	if err != nil {
-		return errorResult(err, fmt.Sprintf("Invalid start coordinates: %v", err))
+		return errorResult(err, fmt.Sprintf("Invalid swipe: %v", err))
 	}
 
-	endXPct, endYPct, err := core.ParsePercentageCoords(end)
-	if err != nil {
-		return errorResult(err, fmt.Sprintf("Invalid end coordinates: %v", err))
-	}
-
-	startX := int(float64(width) * startXPct)
-	startY := int(float64(height) * startYPct)
-	endX := int(float64(width) * endXPct)
-	endY := int(float64(height) * endYPct)
-
-	return d.swipeWithAbsoluteCoords(startX, startY, endX, endY, durationMs)
+	return d.swipeWithAbsoluteCoords(int(fromX), int(fromY), int(toX), int(toY), durationMs)
 }
 
 // swipeWithAbsoluteCoords runs a swipe between two screen points.

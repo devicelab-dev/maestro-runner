@@ -1166,19 +1166,10 @@ func (d *Driver) swipe(step *flow.SwipeStep) *core.CommandResult {
 
 	// Handle coordinate-based swipe
 	if step.Start != "" && step.End != "" {
-		startX, startY, err := parsePercentageCoords(step.Start)
+		fromX, fromY, toX, toY, err = core.ParseSwipePoints(step.Start, step.End, width, height)
 		if err != nil {
-			return errorResult(err, "Invalid start coordinates")
+			return errorResult(err, fmt.Sprintf("Invalid swipe: %v", err))
 		}
-		endX, endY, err := parsePercentageCoords(step.End)
-		if err != nil {
-			return errorResult(err, "Invalid end coordinates")
-		}
-
-		fromX = float64(width) * startX
-		fromY = float64(height) * startY
-		toX = float64(width) * endX
-		toY = float64(height) * endY
 	} else if step.StartX > 0 || step.StartY > 0 {
 		// Direct pixel coordinates
 		fromX = float64(step.StartX)
@@ -2160,10 +2151,6 @@ func randomNumber(length int) string {
 
 func randomPersonName() string {
 	return core.RandomPersonName()
-}
-
-func parsePercentageCoords(coord string) (float64, float64, error) {
-	return core.ParsePercentageCoords(coord)
 }
 
 // Airplane mode

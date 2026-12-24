@@ -963,23 +963,6 @@ func TestAppiumErrorResult(t *testing.T) {
 	}
 }
 
-// TestParsePercentageCoords tests coordinate parsing
-func TestAppiumParsePercentageCoords(t *testing.T) {
-	x, y, err := parsePercentageCoords("50%, 75%")
-	if err != nil {
-		t.Fatalf("parsePercentageCoords failed: %v", err)
-	}
-	if x != 0.5 || y != 0.75 {
-		t.Errorf("Expected (0.5, 0.75), got (%.2f, %.2f)", x, y)
-	}
-
-	// Invalid format
-	_, _, err = parsePercentageCoords("invalid")
-	if err == nil {
-		t.Error("Expected error for invalid format")
-	}
-}
-
 // TestGetRelativeFilter tests relative filter extraction
 func TestAppiumGetRelativeFilter(t *testing.T) {
 	anchor := &flow.Selector{Text: "anchor"}
@@ -2302,27 +2285,6 @@ func TestNewDriverWithBundleID(t *testing.T) {
 	}
 }
 
-// TestParsePercentageCoordsErrors tests parsePercentageCoords error cases
-func TestParsePercentageCoordsErrors(t *testing.T) {
-	// Invalid format
-	_, _, err := parsePercentageCoords("invalid")
-	if err == nil {
-		t.Error("Expected error for invalid format")
-	}
-
-	// Invalid x coordinate
-	_, _, err = parsePercentageCoords("abc%, 50%")
-	if err == nil {
-		t.Error("Expected error for invalid x coordinate")
-	}
-
-	// Invalid y coordinate
-	_, _, err = parsePercentageCoords("50%, xyz%")
-	if err == nil {
-		t.Error("Expected error for invalid y coordinate")
-	}
-}
-
 // TestScreenshotError tests Screenshot when it fails
 func TestScreenshotError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2431,6 +2393,30 @@ func TestSwipeStartEndCoords(t *testing.T) {
 
 	if !result.Success {
 		t.Errorf("Expected success, got: %s", result.Message)
+	}
+}
+
+// Without a % sign start and end are points on the screen, as in Maestro.
+func TestSwipeStartEndPoints(t *testing.T) {
+	var actionsBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/actions") && r.Method == "POST" {
+			body, _ := io.ReadAll(r.Body)
+			actionsBody = string(body)
+		}
+		writeJSON(w, map[string]interface{}{"value": nil})
+	}))
+	defer server.Close()
+	driver := createTestAppiumDriver(server)
+
+	if result := driver.swipe(&flow.SwipeStep{Start: "201, 603", End: "207, 209"}); !result.Success {
+		t.Fatalf("Expected success, got: %s", result.Message)
+	}
+	for _, want := range []string{`"x":201`, `"y":603`, `"x":207`, `"y":209`} {
+		if !strings.Contains(actionsBody, want) {
+			t.Errorf("actions payload lacks %s: %s", want, actionsBody)
+		}
 	}
 }
 
