@@ -25,7 +25,15 @@ type focusedFieldServer struct {
 	// one-digit code box does.
 	focusMoves bool
 	typed      bool
-	actives    int
+	// lateAt adds an "@" to the field after that many reads of its text once
+	// something is typed, as a real iPhone's keyboard does; alwaysAt does so
+	// after every typing, not only the first.
+	lateAt   int
+	alwaysAt bool
+	reads    int
+	// retypeDrops cuts that many characters off what is typed into the element.
+	retypeDrops int
+	actives     int
 }
 
 func (f *focusedFieldServer) handler(t *testing.T) http.HandlerFunc {
@@ -50,6 +58,11 @@ func (f *focusedFieldServer) handler(t *testing.T) http.HandlerFunc {
 			}
 			jsonResponse(w, map[string]interface{}{"value": map[string]interface{}{"ELEMENT": id}})
 		case strings.HasSuffix(path, "/element/field-1/text"):
+			if f.typed {
+				if f.reads++; f.lateAt > 0 && f.reads == f.lateAt+1 {
+					f.value += "@"
+				}
+			}
 			jsonResponse(w, map[string]interface{}{"value": f.value})
 		case strings.HasSuffix(path, "/wda/keys"):
 			f.value += f.garble(keys())
@@ -61,7 +74,12 @@ func (f *focusedFieldServer) handler(t *testing.T) http.HandlerFunc {
 			jsonResponse(w, map[string]interface{}{"value": nil})
 		case strings.HasSuffix(path, "/element/field-1/value"):
 			f.retyped++
-			f.value += keys()
+			sent := keys()
+			f.value += sent[:len(sent)-f.retypeDrops]
+			f.typed = true
+			if f.alwaysAt {
+				f.value += "@"
+			}
 			jsonResponse(w, map[string]interface{}{"value": nil})
 		default:
 			jsonResponse(w, map[string]interface{}{"value": nil})
@@ -78,6 +96,7 @@ func typeIntoFocusedField(t *testing.T, garble func(string) string) (*focusedFie
 
 func typeTextIntoFocusedField(t *testing.T, f *focusedFieldServer, text string) (*focusedFieldServer, string) {
 	t.Helper()
+	shortExtraAtWait(t)
 	server := httptest.NewServer(f.handler(t))
 	defer server.Close()
 	result := createTestDriver(server).inputText(&flow.InputTextStep{Text: text})
@@ -103,17 +122,17 @@ func TestInputTextFocusedFieldRetypesADroppedCharacter(t *testing.T) {
 		t.Errorf("message %q does not say it retyped", msg)
 	}
 	// One read of the active element before typing (the wait for a typing
-	// target) and one after it.
-	if f.actives != 2 {
-		t.Errorf("read the active element %d times, want 2", f.actives)
+	// target), one after it, and two while watching for an added "@".
+	if f.actives != 4 {
+		t.Errorf("read the active element %d times, want 4", f.actives)
 	}
 }
 
-// A field holding more than was typed, such as a second "@" after an email,
-// reads as the app's own rewriting and is left alone.
+// A field holding more than was typed reads as the app's own rewriting and is
+// left alone. (An added "@" is not: see extra_at_test.go.)
 func TestInputTextFocusedFieldExtraCharacter(t *testing.T) {
-	f, _ := typeIntoFocusedField(t, func(s string) string { return s + "@" })
-	if f.value != focusedEmail+"@" || f.clears != 0 {
+	f, _ := typeIntoFocusedField(t, func(s string) string { return s + "." })
+	if f.value != focusedEmail+"." || f.clears != 0 {
 		t.Fatalf("field %q after %d clears, want it untouched", f.value, f.clears)
 	}
 }
