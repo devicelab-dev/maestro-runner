@@ -1005,6 +1005,23 @@ func (d *Driver) inputRandom(step *flow.InputRandomStep) *core.CommandResult {
 
 // Scroll/Swipe commands
 
+// What Maestro uses on iOS when the flow says nothing. The duration is how long
+// the finger rests at the end of the swipe before it lifts (Client.Swipe), so
+// a shorter one leaves more of a fling.
+const (
+	maestroSwipeRestMs             = 400 // swipe
+	maestroScrollRestMs            = 333 // scroll
+	maestroScrollUntilVisibleSpeed = 40  // scrollUntilVisible: a 601 ms rest
+)
+
+// swipeRestSec is a swipe step's `duration:` in seconds, or Maestro's default.
+func swipeRestSec(durationMs int) float64 {
+	if durationMs <= 0 {
+		durationMs = maestroSwipeRestMs
+	}
+	return float64(durationMs) / 1000.0
+}
+
 func (d *Driver) scroll(step *flow.ScrollStep) *core.CommandResult {
 	width, height, err := d.screenSize()
 	if err != nil {
@@ -1040,7 +1057,7 @@ func (d *Driver) scroll(step *flow.ScrollStep) *core.CommandResult {
 	// The Maestro speed inverts to a duration: how long the finger rests at
 	// the end before lifting (Maestro's swipe shape), so a slow scroll does
 	// not fling. Was hardcoded 0.3s, so `speed:` was silently dropped (#165).
-	durationSec := float64(core.ScrollDurationOrDefault(step.Speed, 300)) / 1000.0
+	durationSec := float64(core.ScrollDurationOrDefault(step.Speed, maestroScrollRestMs)) / 1000.0
 	if err := d.client.Swipe(fromX, fromY, toX, toY, durationSec); err != nil {
 		return errorResult(err, "Scroll failed")
 	}
@@ -1128,7 +1145,11 @@ func (d *Driver) scrollUntilVisible(step *flow.ScrollUntilVisibleStep) *core.Com
 		// still coasting. The settled screenshot's hash doubles as the
 		// progress check — the same picture after a swipe means the content
 		// stopped moving — so no page source is fetched just to compare.
-		scrollStep := &flow.ScrollStep{Direction: direction, Speed: step.Speed}
+		speed := step.Speed
+		if speed == 0 {
+			speed = maestroScrollUntilVisibleSpeed
+		}
+		scrollStep := &flow.ScrollStep{Direction: direction, Speed: speed}
 		result := d.scroll(scrollStep)
 		if !result.Success {
 			return result
@@ -1198,20 +1219,16 @@ func (d *Driver) swipe(step *flow.SwipeStep) *core.CommandResult {
 				return errorResult(err, fmt.Sprintf("Element not found for swipe: %s", step.Selector.Describe()))
 			}
 			if info != nil && info.Bounds.Width > 0 {
-				// An element-relative `point:` re-aims where the swipe
-				// starts (upstream #3470). It was parsed into the selector
-				// and ignored here while the Android drivers honoured it.
-				if step.Selector.Point != "" {
+				// The swipe starts at the element's centre and ends at 10% or
+				// 90% of the screen, as in Maestro. An element-relative
+				// `point:` re-aims where it starts (upstream #3470).
+				if step.Selector.Point != "" || step.Distance == 0 {
 					sx, sy, ex, ey, perr := core.SwipeCoordsForElement(
 						strings.ToLower(step.Direction), info.Bounds, width, height, step.Distance, step.Selector.Point)
 					if perr != nil {
 						return errorResult(perr, fmt.Sprintf("Invalid swipe: %v", perr))
 					}
-					duration := 0.1
-					if step.Duration > 0 {
-						duration = float64(step.Duration) / 1000.0
-					}
-					if err := d.client.Swipe(float64(sx), float64(sy), float64(ex), float64(ey), duration); err != nil {
+					if err := d.client.Swipe(float64(sx), float64(sy), float64(ex), float64(ey), swipeRestSec(step.Duration)); err != nil {
 						return errorResult(err, "Swipe failed")
 					}
 					return successResult("Swipe completed", info)
@@ -1280,12 +1297,7 @@ func (d *Driver) swipe(step *flow.SwipeStep) *core.CommandResult {
 		}
 	}
 
-	duration := 0.1
-	if step.Duration > 0 {
-		duration = float64(step.Duration) / 1000.0
-	}
-
-	if err := d.client.Swipe(fromX, fromY, toX, toY, duration); err != nil {
+	if err := d.client.Swipe(fromX, fromY, toX, toY, swipeRestSec(step.Duration)); err != nil {
 		return errorResult(err, "Swipe failed")
 	}
 
