@@ -1599,3 +1599,26 @@ func TestValidate_SuiteKey(t *testing.T) {
 		t.Errorf("main.yaml: errors %v, want none", result.Errors)
 	}
 }
+
+// A workspace folder whose name holds glob characters is a path, not a
+// pattern: its config.yaml patterns still find the flows.
+func TestValidate_ConfigPatternsInFolderWithBrackets(t *testing.T) {
+	for _, pattern := range []string{"auth/*", "au*/**", "**"} {
+		dir := filepath.Join(t.TempDir(), "flows [v2] *")
+		sub := filepath.Join(dir, "auth")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("flows:\n  - \""+pattern+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sub, "login.yaml"), []byte(`- tapOn: "Login"`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		result := New(nil, nil).Validate(dir)
+		if !result.IsValid() || len(result.TestCases) != 1 || !strings.HasSuffix(result.TestCases[0], "login.yaml") {
+			t.Errorf("pattern %q: got %v (errors %v), want login.yaml", pattern, result.TestCases, result.Errors)
+		}
+	}
+}

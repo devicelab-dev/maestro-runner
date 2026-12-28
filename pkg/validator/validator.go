@@ -267,6 +267,23 @@ func quoteAll(values []string) []string {
 	return quoted
 }
 
+// globLiteral escapes a path so that filepath.Glob takes it as written.
+// Windows has no escape character in glob patterns, so the path is returned
+// unchanged there.
+func globLiteral(path string) string {
+	if filepath.Separator == '\\' {
+		return path
+	}
+	var b strings.Builder
+	for _, r := range path {
+		if strings.ContainsRune(`\*?[`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // matchPattern matches a glob pattern and returns flow files.
 func (v *Validator) matchPattern(dir, pattern string) ([]string, error) {
 	var files []string
@@ -277,8 +294,9 @@ func (v *Validator) matchPattern(dir, pattern string) ([]string, error) {
 		return v.collectRecursive(dir, pattern)
 	}
 
-	// Standard glob matching
-	fullPattern := filepath.Join(dir, pattern)
+	// Standard glob matching. Only the pattern is a glob: the directory is a
+	// real path, and a "[" in its name must not start a character class.
+	fullPattern := filepath.Join(globLiteral(dir), pattern)
 	matches, err := filepath.Glob(fullPattern)
 	if err != nil {
 		return nil, err
@@ -370,7 +388,7 @@ func expandPrefixRoots(dir, prefix string) ([]string, error) {
 		return []string{joined}, nil
 	}
 
-	matches, err := filepath.Glob(joined)
+	matches, err := filepath.Glob(filepath.Join(globLiteral(dir), prefix))
 	if err != nil {
 		return nil, err
 	}
