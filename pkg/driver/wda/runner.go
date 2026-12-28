@@ -428,6 +428,7 @@ func (r *Runner) injectPort(xctestrunPath string) error {
 			targets, _ := cfgMap["TestTargets"].([]interface{})
 			for _, tgt := range targets {
 				setPortEnv(tgt, portStr)
+				disableSpindump(tgt)
 			}
 		}
 	} else {
@@ -437,6 +438,7 @@ func (r *Runner) injectPort(xctestrunPath string) error {
 				continue
 			}
 			setPortEnv(val, portStr)
+			disableSpindump(val)
 		}
 	}
 
@@ -468,6 +470,29 @@ func setPortEnv(target interface{}, portStr string) {
 		tgtMap["EnvironmentVariables"] = env
 	}
 	env["USE_PORT"] = portStr
+}
+
+// spindumpOffArgs sets XCTest's XCTDisableSpindump user default in the
+// runner process. When the app is still busy after XCTest's idle wait, XCTest
+// takes a spindump of it for the test report, and the command in flight does
+// not return until that is done: tens of seconds on a loaded machine. Nobody
+// reads that attachment here.
+var spindumpOffArgs = []interface{}{"-XCTDisableSpindump", "YES"}
+
+// disableSpindump adds spindumpOffArgs to a test target's arguments, once:
+// the file is edited in place on every start.
+func disableSpindump(target interface{}) {
+	tgtMap, ok := target.(map[string]interface{})
+	if !ok {
+		return
+	}
+	args, _ := tgtMap["CommandLineArguments"].([]interface{})
+	for _, a := range args {
+		if a == spindumpOffArgs[0] {
+			return
+		}
+	}
+	tgtMap["CommandLineArguments"] = append(args, spindumpOffArgs...)
 }
 
 // Stop terminates the running WDA.
