@@ -114,6 +114,11 @@ type Driver struct {
 	// --typing-frequency or a flow's typingFrequency:.
 	typingDelayMs int
 
+	// apksim: whether the agent runs inside the app's process, and whether
+	// the app's own idle signal can be trusted (see apksim_inproc.go).
+	apksimKnown, apksimIn            bool
+	apksimFastKnown, apksimFastValue bool
+
 	// currentAppID is the app the flow last launched, remembered so a
 	// mid-flow death can be explained rather than surfacing as "not found".
 	currentAppID string

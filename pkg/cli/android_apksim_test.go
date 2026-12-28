@@ -18,10 +18,11 @@ func TestResolveApksimDriver(t *testing.T) {
 		want           string
 		wantErr        bool
 	}{
-		{"", "devicelab", true, "apksim", false},
+		{"", "devicelab", true, "devicelab", false},
+		{"devicelab", "devicelab", true, "devicelab", false},
+		{"uiautomator2", "uiautomator2", true, "apksim", false},
 		{"apksim", "apksim", true, "apksim", false},
-		{"devicelab", "devicelab", true, "", true},
-		{"uiautomator2", "uiautomator2", true, "", true},
+		{"appium", "appium", true, "", true},
 		{"", "devicelab", false, "devicelab", false},
 		{"uiautomator2", "uiautomator2", false, "uiautomator2", false},
 		{"apksim", "apksim", false, "", true},

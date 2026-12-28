@@ -27,18 +27,20 @@ func reportedDriverName(cfg *RunConfig, platform string, driver core.Driver) str
 	return resolveDriverName(cfg, platform)
 }
 
-// resolveApksimDriver picks the driver for a device. On apksim the
-// apksim driver is the default and the only Android driver that works: the
-// on-device servers (uiautomator2, devicelab) cannot run there, so asking for
-// one fails fast instead of timing out on a server start. requested is the
-// --driver value ("" when unset), def the platform default.
+// resolveApksimDriver picks the driver for a device. apksim hosts no
+// on-device server, so its two drivers work differently from the ones they
+// are named after: devicelab (the default there) runs the DeviceLab agent
+// inside the app's process, and uiautomator2 runs the UIAutomator2 driver
+// over apksim's control socket. apksim is the former name of the second.
 func resolveApksimDriver(requested, def string, isApksim bool) (string, error) {
 	switch {
-	case isApksim && (requested == "" || requested == apksimDriverName):
+	case isApksim && (requested == "" || requested == "devicelab"):
+		return "devicelab", nil
+	case isApksim && (requested == "uiautomator2" || requested == apksimDriverName):
 		return apksimDriverName, nil
 	case isApksim:
-		return "", fmt.Errorf("--driver %s cannot run on apksim: it needs an on-device server apksim does not host\n"+
-			"Hint: leave --driver unset (or pass --driver apksim) on apksim, or run the flow on an emulator", requested)
+		return "", fmt.Errorf("--driver %s cannot run on apksim\n"+
+			"Hint: leave --driver unset (DeviceLab, inside the app), or pass --driver uiautomator2 (from outside the app)", requested)
 	case requested == apksimDriverName:
 		return "", fmt.Errorf("--driver apksim needs an apksim device (getprop %s is not 1)", apksim.PropKey)
 	case requested == "":
@@ -47,8 +49,25 @@ func resolveApksimDriver(requested, def string, isApksim bool) (string, error) {
 	return requested, nil
 }
 
-// apksimOwnerFile is the lock file that marks an apksim instance as
-// driven by a maestro-runner process.
+// prepareApksimAgent sets the device up for the DeviceLab agent inside the
+// app and installs the agent, pointed at the app under test.
+func prepareApksimAgent(cfg *RunConfig, dev *device.AndroidDevice, instance string) error {
+	dev.UseApksimAgent(instance)
+	if cfg.NoDriverInstall {
+		return nil
+	}
+	apksDir, err := getDriversDir("android")
+	if err != nil {
+		return fmt.Errorf("failed to locate drivers directory: %w", err)
+	}
+	printSetupStep("Installing the DeviceLab agent for apksim...")
+	if err := dev.InstallApksimAgent(apksDir, cfg.AppID); err != nil {
+		return err
+	}
+	printSetupSuccess("DeviceLab agent ready for " + cfg.AppID)
+	return nil
+}
+
 func apksimOwnerFile(instance string) string {
 	return filepath.Join(apksim.RunDir(), instance+".maestro-runner.lock")
 }

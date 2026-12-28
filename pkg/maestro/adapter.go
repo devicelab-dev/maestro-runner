@@ -775,3 +775,60 @@ func (a *Adapter) Status() (bool, error) {
 
 	return result.Ready, nil
 }
+
+// TrustedIdle reports whether the agent runs inside the app and the app's
+// main thread tells when the screen is idle (on apksim, where the agent runs inside the app).
+func (a *Adapter) TrustedIdle() bool {
+	resp, err := a.client.Call("Session.status", nil)
+	if err != nil {
+		return false
+	}
+	var result struct {
+		TrustedIdle bool `json:"trustedIdle"`
+	}
+	if err := json.Unmarshal(resp.Result, &result); err != nil {
+		return false
+	}
+	return result.TrustedIdle
+}
+
+// ScrollAction scrolls the largest scrollable container one step through
+// accessibility, with no gesture (on apksim, where the agent runs inside the app). False when the agent
+// did not scroll and the caller should use a gesture.
+func (a *Adapter) ScrollAction(direction string) (bool, error) {
+	resp, err := a.client.Call("Gesture.scrollAction", map[string]interface{}{"direction": direction})
+	if err != nil {
+		return false, err
+	}
+	var result struct {
+		Scrolled bool `json:"scrolled"`
+	}
+	if err := json.Unmarshal(resp.Result, &result); err != nil {
+		return false, err
+	}
+	return result.Scrolled, nil
+}
+
+// OpenLink opens a link from inside the app's process (on apksim, where the agent runs inside the app).
+func (a *Adapter) OpenLink(url string) error {
+	_, err := a.client.Call("Device.openLink", map[string]interface{}{"url": url})
+	return err
+}
+
+// ApksimRotate turns apksim's display from inside the app (degrees 0/90/180/270).
+func (a *Adapter) ApksimRotate(degrees int) error {
+	_, err := a.client.Call("Device.apksimRotate", map[string]interface{}{"degrees": degrees})
+	return err
+}
+
+// ScreenshotFull returns a full-size PNG of the display.
+func (a *Adapter) ScreenshotFull() ([]byte, error) {
+	resp, err := a.client.Call("UI.screenshot", map[string]interface{}{"full": true})
+	if err != nil {
+		return nil, err
+	}
+	if resp.BinaryData == nil {
+		return nil, fmt.Errorf("no image returned")
+	}
+	return resp.BinaryData, nil
+}

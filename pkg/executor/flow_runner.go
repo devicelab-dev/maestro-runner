@@ -1318,7 +1318,13 @@ func (fr *FlowRunner) executeRepeat(step *flow.RepeatStep) *core.CommandResult {
 		// Brief settle delay for while loops — gives the UI/accessibility tree
 		// time to update after actions before re-checking the condition
 		if hasWhile {
-			time.Sleep(300 * time.Millisecond)
+			settled := false
+			if f, ok := core.Unwrap(fr.driver).(interface{ ApksimSettle() bool }); ok && f.ApksimSettle() {
+				settled = true
+			}
+			if !settled {
+				time.Sleep(300 * time.Millisecond)
+			}
 		}
 	}
 

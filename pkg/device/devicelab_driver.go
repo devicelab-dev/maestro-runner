@@ -57,6 +57,9 @@ func (d *AndroidDevice) DeviceLabDriverSocketPath() string {
 
 // StartDeviceLabDriver starts the DeviceLab Android Driver on the device.
 func (d *AndroidDevice) StartDeviceLabDriver(cfg DeviceLabDriverConfig) error {
+	if d.apksimAgent != nil {
+		return d.startApksimAgent(cfg)
+	}
 	// Check if driver APKs are installed
 	if ok, err := d.CheckInstalled(DeviceLabDriverServer); !ok {
 		return installCheckError("DeviceLab Android Driver", DeviceLabDriverServer, err)
@@ -402,6 +405,9 @@ func (d *AndroidDevice) setupDeviceLabTCPForward(cfg DeviceLabDriverConfig) erro
 
 // StopDeviceLabDriver stops the DeviceLab Android Driver.
 func (d *AndroidDevice) StopDeviceLabDriver() error {
+	if d.apksimAgent != nil {
+		return d.stopApksimAgent()
+	}
 	// Force stop packages
 	if _, err := d.Shell("am force-stop " + DeviceLabDriverServer); err != nil {
 		logger.Warn("failed to force-stop %s: %v", DeviceLabDriverServer, err)

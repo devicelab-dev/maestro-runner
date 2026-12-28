@@ -24,6 +24,8 @@ type AndroidDevice struct {
 	driverSocketPath string // Unix socket path for DeviceLab Android Driver (Linux/Mac)
 	driverLocalPort  int    // TCP port for DeviceLab Android Driver (Windows)
 	driverToken      string // per-start token the DeviceLab Android Driver requires
+
+	apksimAgent *apksimAgent // set on apksim when the agent runs inside the app
 }
 
 // DeviceInfo contains basic device information.

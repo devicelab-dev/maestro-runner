@@ -89,8 +89,9 @@ func CreateAndroidDriver(cfg *RunConfig) (core.Driver, func(), error) {
 	// 2. Check if device is already in use
 	// Do this BEFORE starting servers which would kill the other instance's server
 	var (
-		apksimSock   *apksim.Client // apksim only
-		releaseClaim func()         // apksim only: the driver cleanup's, or ours on failure
+		apksimSock     *apksim.Client // apksim, control-socket driver only
+		apksimInstance string         // apksim, DeviceLab agent inside the app
+		releaseClaim   func()         // apksim only: the driver cleanup's, or ours on failure
 	)
 	switch driverType {
 	case "uiautomator2":
@@ -102,6 +103,22 @@ func CreateAndroidDriver(cfg *RunConfig) (core.Driver, func(), error) {
 				"Hint: Wait for it to finish or use a different device", dev.Serial(), socketPath)
 		}
 	case "devicelab":
+		if info.IsApksim {
+			// The agent runs inside the app and has no socket on the device;
+			// the instance is claimed as for the control-socket driver.
+			if apksimInstance, err = apksim.InstanceFor(dev); err != nil {
+				return nil, nil, err
+			}
+			if releaseClaim, err = claimApksimInstance(dev.Serial(), apksimInstance); err != nil {
+				return nil, nil, err
+			}
+			defer func() {
+				if releaseClaim != nil {
+					releaseClaim()
+				}
+			}()
+			break
+		}
 		socketPath := dev.DeviceLabDriverSocketPath()
 		if device.IsOwnerAlive(socketPath) {
 			return nil, nil, fmt.Errorf("device %s is already in use by DeviceLab driver\n"+
@@ -132,6 +149,9 @@ func CreateAndroidDriver(cfg *RunConfig) (core.Driver, func(), error) {
 		if apksimSock != nil {
 			stopApksimApp(apksimSock, cfg.AppID)
 		}
+		if apksimInstance != "" {
+			stopApksimApp(apksim.NewClient(apksimInstance), cfg.AppID)
+		}
 		if err := dev.Install(cfg.AppFile); err != nil {
 			logger.Error("App installation failed: %v", err)
 			return nil, nil, fmt.Errorf("install app: %w", err)
@@ -148,6 +168,11 @@ func CreateAndroidDriver(cfg *RunConfig) (core.Driver, func(), error) {
 	case "uiautomator2":
 		driver, cleanup, err = createUIAutomator2Driver(cfg, dev, info)
 	case "devicelab":
+		if apksimInstance != "" {
+			if err = prepareApksimAgent(cfg, dev, apksimInstance); err != nil {
+				return nil, nil, err
+			}
+		}
 		driver, cleanup, err = createDeviceLabDriver(cfg, dev, info)
 	case apksimDriverName:
 		driver, cleanup, err = createApksimDriver(cfg, dev, apksimSock, info)
@@ -461,8 +486,9 @@ func autoDetectAndroidDevices(count int) ([]string, error) {
 // createDeviceLabDriver creates a DeviceLab Android Driver (WebSocket-based).
 // Uses the same uiautomator2.Driver but with a WebSocket transport instead of HTTP.
 func createDeviceLabDriver(cfg *RunConfig, dev *device.AndroidDevice, info device.DeviceInfo) (core.Driver, func(), error) {
-	// 1. Check/install DeviceLab driver APKs (always check for updates)
-	if !cfg.NoDriverInstall {
+	// 1. Check/install DeviceLab driver APKs (always check for updates). On
+	// apksim the agent for the app is already installed (prepareApksimAgent).
+	if !cfg.NoDriverInstall && !dev.ApksimInProcess() {
 		apksDir, err := getDriversDir("android")
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to locate drivers directory: %w", err)

@@ -1,11 +1,18 @@
 # apksim (experimental)
 
 apksim, part of the Android CLI, runs an Android app natively on macOS (arm64) or Linux (x86_64) without an emulator.
-maestro-runner drives it with the `apksim` driver, and existing flows run unchanged unless they use something listed under
+maestro-runner drives it with one of two drivers, and existing flows run unchanged unless they use something listed under
 [Limits](#limits).
 
-**Experimental:** the driver talks to apksim's control socket, which is not a documented interface. An Android CLI update can
-break it. Tested with Android CLI 1.1.17205650 on macOS.
+| `--driver` | How it works | Use it for |
+|---|---|---|
+| not set, or `devicelab` | The DeviceLab agent runs inside the app's process and reads the real accessibility tree | The default. Compose test tags, React Native `testID`s and Flutter semantics are visible |
+| `uiautomator2` | The UIAutomator2 driver over apksim's control socket, from outside the app | Apps the in-app agent cannot run in, and flows that must survive an app crash |
+
+`--driver apksim` is the earlier name of the `uiautomator2` choice and still works.
+
+**Experimental:** neither driver uses a documented interface. The control socket and the calls the in-app agent makes
+into apksim can change with an Android CLI update. Tested with Android CLI 1.1.17205650 on macOS.
 
 ## Run
 
@@ -20,8 +27,11 @@ adb connect 127.0.0.1:5584
 maestro-runner --device 127.0.0.1:5584 --app-file app.apk test flows/
 ```
 
-The driver is picked automatically when the device is apksim (`getprop ro.droidsim` prints `1`; droidsim is apksim's former
-name). The other Android drivers need an on-device server that apksim cannot host, so asking for one is an error.
+apksim is detected by the runner (`getprop ro.droidsim` prints `1`; droidsim is apksim's former name), so the same command
+works on a phone, an emulator and apksim.
+
+The default driver needs the app id before it starts, which it takes from the flow's `appId`. It installs a copy of the
+agent pointed at that app, once per instance and app; nothing has to be built or signed by hand.
 
 For parallel runs, start one instance per port, each with its own name, and list them:
 `--device 127.0.0.1:5584,127.0.0.1:5586`.
@@ -30,19 +40,38 @@ For parallel runs, start one instance per port, each with its own name, and list
 
 ## Limits
 
-These fail with an "unsupported" error. Run such flows on an emulator or a phone:
+Both drivers:
 
-- `openNotifications`, `setAirplaneMode`, `toggleAirplaneMode`, `addMedia`, `startRecording`
+- **One app per instance**, with no Google Play services, system UI or other apps. There is no home screen.
+- `addMedia`, `startRecording` and `--video` / `--record` are not available.
+- **Permissions** are always granted, and no permission dialog appears.
+- **Flutter:** the VM Service fallback is off.
+
+Default driver (DeviceLab, inside the app):
+
+- **An app crash ends the agent with it.** The step that was running fails, and the agent starts again with the next
+  `launchApp`.
+- `launchApp`, `stopApp`, `killApp` and `clearState` end the whole instance process and start it again.
+- Some apps do not start under apksim at all, with or without the agent: newer React Native apps that load `libdl.so`
+  through SoLoader, and apps that use JNA or Filament.
+- An app whose pages are drawn by a WebView can stay blank. Use `--driver uiautomator2` for it, or an emulator.
+- Waits are shorter for native and Compose apps, where the agent can ask the app when it is idle. React Native and Flutter
+  apps keep the usual timed waits.
+
+`--driver uiautomator2` (control socket, outside the app):
+
+These fail with an "unsupported" error. Run such flows with the default driver, on an emulator or on a phone:
+
+- `openNotifications`, `setAirplaneMode`, `toggleAirplaneMode`
 - `openLink` with an `http(s)` URL (it would open on the host). The app's own deep links work.
 - XPath, CSS and class-name selectors, and regex lookaround. `assertNotVisible` with one of these passes with a warning.
 
 These behave differently:
 
-- **Permissions** are always granted. `deny` and `unset` are ignored with a warning, and no permission dialog appears.
-- **One app per instance**, with no Google Play services, system UI or other apps.
+- **Selectors** see what apksim's view dump holds: Android views. Compose test tags, React Native `testID`s and Flutter
+  semantics are not in it.
+- **Permissions:** `deny` and `unset` are ignored with a warning.
 - **Dialogs:** elements under an open dialog are still found, so `assertVisible` on one passes.
 - **Keyboard:** there is no soft keyboard, so `hideKeyboard` does nothing.
 - **Clipboard:** `copyTextFrom` and `pasteText` work within the flow, but the app cannot read the value.
 - **`killApp`** does the same as `stopApp`.
-- **`--video` / `--record`** print a warning and the flow runs without a recording.
-- **Flutter:** the VM Service fallback is off.

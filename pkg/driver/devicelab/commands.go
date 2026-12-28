@@ -1,6 +1,7 @@
 package devicelab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1046,6 +1047,7 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 		pollInterval = snapshotPollGap
 	}
 
+	idleSeen := false
 	for {
 		var info *core.ElementInfo
 		var err error
@@ -1056,6 +1058,17 @@ func (d *Driver) assertNotVisible(step *flow.AssertNotVisibleStep) *core.Command
 		}
 		if err != nil || info == nil {
 			return successResult("Element is not visible", nil)
+		}
+
+		// A when:/while: check with the agent inside the app: once the app
+		// reports idle and the element is still there, it is not about to go.
+		if step.Optional && d.apksimFast() {
+			if idleSeen {
+				return errorResult(fmt.Errorf("element is visible"), "Element should not be visible but was found")
+			}
+			idleSeen = true
+			d.settleFor(1000, 0, "condition")
+			continue
 		}
 
 		if time.Now().After(deadline) {
@@ -1956,7 +1969,15 @@ func (d *Driver) scrollUntilVisible(step *flow.ScrollUntilVisibleStep) *core.Com
 		if err := d.parentContext().Err(); err != nil {
 			return errorResult(fmt.Errorf("scroll cancelled: %w", err), "")
 		}
-		_, info, err := d.findElement(step.Element, true, 1000)
+		findMs := 1000
+		if d.apksimFast() {
+			// The agent is in the app: once the app reports idle, an element
+			// that is not there is not about to appear, so do not wait for it.
+			d.settleFor(1000, 0, "scroll")
+			findMs = 50
+		}
+		_, info, err := d.findElement(step.Element, true, findMs)
+		targetSeen := err == nil && info != nil
 		if err == nil && info != nil {
 			if decided, done := centering.Check(step.CenterElement, info.Bounds, direction, width, height); decided {
 				if done {
@@ -2035,7 +2056,22 @@ func (d *Driver) scrollUntilVisible(step *flow.ScrollUntilVisibleStep) *core.Com
 		}
 
 		scrollErr := error(nil)
-		if container != nil {
+		// With the agent inside the app and the target nowhere on screen, ask
+		// the list to scroll itself: no finger drag, and it cannot fling.
+		// Once the target is partly in view the measured gesture takes over.
+		actionScrolled := false
+		if container == nil && !targetSeen && d.apksimFast() {
+			if sa, ok := d.client.(interface {
+				ScrollAction(direction string) (bool, error)
+			}); ok {
+				if done, aerr := sa.ScrollAction(direction); aerr == nil && done {
+					actionScrolled = true
+				}
+			}
+		}
+		if actionScrolled {
+			// nothing more to do
+		} else if container != nil {
 			scrollErr = d.performScrollInRect(direction, *container, step.Engine, 0.3, scrollMs)
 		} else {
 			scrollErr = d.performScroll(direction, width, height, step.Engine, 0.3, scrollMs)
@@ -2044,7 +2080,9 @@ func (d *Driver) scrollUntilVisible(step *flow.ScrollUntilVisibleStep) *core.Com
 			return errorResult(scrollErr, fmt.Sprintf("Failed to scroll: %v", scrollErr))
 		}
 
-		time.Sleep(300 * time.Millisecond)
+		if !d.apksimFast() { // the next round settles on the app's own idle signal
+			time.Sleep(300 * time.Millisecond)
+		}
 	}
 
 	if shown != nil {
@@ -2096,7 +2134,7 @@ func (d *Driver) scrollSurfaceSignature() (string, bool) {
 // agent (with a warning) when no shell executor is available.
 // percent controls the swipe distance as a fraction of screen dimension.
 func (d *Driver) performScroll(direction string, width, height int, engine string, percent float64, durationMs int) error {
-	useAgent := strings.EqualFold(engine, "agent")
+	useAgent := strings.EqualFold(engine, "agent") || d.inApksimApp() // apksim: no `input swipe` over adb
 	if !useAgent {
 		if d.device != nil {
 			return d.scrollByAdb(direction, width, height, percent, durationMs)
@@ -2118,7 +2156,7 @@ func (d *Driver) performScrollInRect(direction string, bounds core.Bounds, engin
 		x, y, w, h = bounds.X, bounds.Y, bounds.Width, bounds.Height
 	}
 
-	useAgent := strings.EqualFold(engine, "agent")
+	useAgent := strings.EqualFold(engine, "agent") || d.inApksimApp() // apksim: no `input swipe` over adb
 	if !useAgent && d.device != nil {
 		return d.scrollByAdbInRect(direction, x, y, w, h, percent, durationMs)
 	}
@@ -2508,6 +2546,11 @@ const tapChangePoll = 25 * time.Millisecond
 // nothing. The settle before the next step then waits for the change to
 // finish.
 func (d *Driver) waitForTapChange(before uint64) {
+	if d.apksimFast() {
+		// The app says when it has finished reacting; no need to watch for a change.
+		d.settleFor(int(tapChangeWait.Milliseconds()), 0, "tap change")
+		return
+	}
 	start := time.Now()
 	deadline := start.Add(tapChangeWait)
 	for time.Now().Before(deadline) {
@@ -2628,6 +2671,35 @@ func (d *Driver) launchApp(step *flow.LaunchAppStep) *core.CommandResult {
 	// Where a launch's time goes, in the DEBUG log.
 	phase := newPhaseTimer()
 	defer func() { logger.Debug("[devicelab] launchApp %s: %s", appID, phase.String()) }()
+
+	if step.ClearState || step.StopApp == nil || *step.StopApp {
+		if handled, err := d.apksimRestart(appID, step.ClearState); handled {
+			if err != nil {
+				return errorResult(err, fmt.Sprintf("launchApp (apksim): restarting '%s' failed: %v", appID, err))
+			}
+			phase.mark("apksim restart")
+			var args map[string]interface{}
+			if len(step.Arguments) > 0 {
+				args = step.Arguments
+			}
+			err := d.client.LaunchApp(appID, args)
+			for try := 0; err != nil && try < 3 && strings.Contains(err.Error(), "connection_lost"); try++ {
+				// The agent was still coming back: wait for it, then launch again.
+				for i := 0; i < 40; i++ {
+					if _, herr := d.client.TreeHash(); herr == nil || !strings.Contains(herr.Error(), "connection") {
+						break
+					}
+					time.Sleep(250 * time.Millisecond)
+				}
+				err = d.client.LaunchApp(appID, args)
+			}
+			if err != nil {
+				return errorResult(err, fmt.Sprintf("launchApp (apksim): launching '%s' failed: %v", appID, err))
+			}
+			phase.mark("launch")
+			return successResult(fmt.Sprintf("Launched app: %s", appID), nil)
+		}
+	}
 
 	// 1. Clear state or force-stop via RPC (no USB round-trips)
 	if step.ClearState {
@@ -3055,6 +3127,12 @@ func (d *Driver) stopApp(step *flow.StopAppStep) *core.CommandResult {
 	if d.device == nil {
 		return errorResult(fmt.Errorf("device not configured"), "stopApp requires device access")
 	}
+	if handled, err := d.apksimRestart(appID, false); handled {
+		if err != nil {
+			return errorResult(err, fmt.Sprintf("stopApp (apksim) failed: %v", err))
+		}
+		return successResult(fmt.Sprintf("Stopped app: %s", appID), nil)
+	}
 
 	if _, err := d.device.Shell("am force-stop " + appID); err != nil {
 		return errorResult(err, fmt.Sprintf("Failed to stop app: %v", err))
@@ -3096,6 +3174,12 @@ func (d *Driver) clearState(step *flow.ClearStateStep) *core.CommandResult {
 	if d.device == nil {
 		return errorResult(fmt.Errorf("device not configured"), "clearState requires device access")
 	}
+	if handled, err := d.apksimRestart(appID, true); handled {
+		if err != nil {
+			return errorResult(err, fmt.Sprintf("clearState (apksim) failed: %v", err))
+		}
+		return successResult(fmt.Sprintf("Cleared state for: %s", appID), nil)
+	}
 
 	d.stopBeforeClear(appID)
 	if _, err := d.device.Shell("pm clear " + appID); err != nil {
@@ -3114,6 +3198,12 @@ func (d *Driver) killApp(step *flow.KillAppStep) *core.CommandResult {
 
 	if d.device == nil {
 		return errorResult(fmt.Errorf("device not configured"), "killApp requires device access")
+	}
+	if handled, err := d.apksimRestart(appID, false); handled {
+		if err != nil {
+			return errorResult(err, fmt.Sprintf("killApp (apksim) failed: %v", err))
+		}
+		return successResult(fmt.Sprintf("Killed app: %s", appID), nil)
 	}
 
 	// killApp is a system-initiated process death, as in Maestro (`am kill`):
@@ -3330,6 +3420,22 @@ func (d *Driver) setOrientation(step *flow.SetOrientationStep) *core.CommandResu
 		return errorResult(fmt.Errorf("device not configured"), "setOrientation requires device access")
 	}
 
+	if d.inApksimApp() {
+		// apksim: the rotation setting over adb never reaches the app; the
+		// agent turns the display from inside, and the app's window follows.
+		want, _ := strconv.Atoi(rotation)
+		r, ok := d.client.(interface{ ApksimRotate(degrees int) error })
+		if !ok {
+			return errorResult(fmt.Errorf("rotation not available"), "setOrientation is not available on this agent")
+		}
+		if err := r.ApksimRotate(want * 90); err != nil {
+			return errorResult(err, fmt.Sprintf("Failed to set orientation: %v", err))
+		}
+		d.noteRotation(want)
+		d.settleFor(1000, 0, "rotate")
+		return successResult(fmt.Sprintf("Set orientation to %s", step.Orientation), nil)
+	}
+
 	if _, err := d.device.Shell("settings put system accelerometer_rotation 0"); err != nil {
 		return errorResult(err, fmt.Sprintf("Failed to disable accelerometer rotation: %v", err))
 	}
@@ -3389,8 +3495,21 @@ func (d *Driver) openLink(step *flow.OpenLinkStep) *core.CommandResult {
 	}
 
 	beforeHash, beforeErr := d.client.TreeHash()
-	if _, err := d.device.Shell(cmd); err != nil {
-		return errorResult(err, fmt.Sprintf("Failed to open link: %v", err))
+	opened := false
+	if d.inApksimApp() {
+		// apksim refuses `am start` over adb while the agent's instrumentation
+		// runs; the agent opens the link from inside the app.
+		if ol, ok := d.client.(interface{ OpenLink(url string) error }); ok {
+			if err := ol.OpenLink(link); err != nil {
+				return errorResult(err, fmt.Sprintf("Failed to open link: %v", err))
+			}
+			opened = true
+		}
+	}
+	if !opened {
+		if _, err := d.device.Shell(cmd); err != nil {
+			return errorResult(err, fmt.Sprintf("Failed to open link: %v", err))
+		}
 	}
 
 	// In browser mode, openLink opens a new Chrome tab. The old CDP page connection
@@ -3442,6 +3561,16 @@ type fullScreenshotter interface {
 // baseline taken elsewhere fail on size (a 996x131 baseline read back as
 // 498x66). The agent's image is the fallback when adb cannot capture.
 func (d *Driver) artifactScreenshot() ([]byte, error) {
+	if d.inApksimApp() {
+		// apksim has no screencap over adb; the agent returns the compositor's
+		// full-size PNG.
+		if f, ok := d.client.(interface{ ScreenshotFull() ([]byte, error) }); ok {
+			if data, err := f.ScreenshotFull(); err == nil && bytes.HasPrefix(data, []byte("\x89PNG")) {
+				return data, nil
+			}
+		}
+		return d.client.Screenshot()
+	}
 	if dev, ok := d.device.(fullScreenshotter); ok {
 		if data, err := dev.Screenshot(); err == nil && len(data) > 0 {
 			return data, nil
