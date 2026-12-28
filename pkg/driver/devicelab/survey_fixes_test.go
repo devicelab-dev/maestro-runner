@@ -71,3 +71,43 @@ func TestStartScreenRecordingReportsWhatScreenrecordPrinted(t *testing.T) {
 		t.Errorf("nothing printed: got %v", err)
 	}
 }
+
+// frontShell names the app in front by the number of swipes sent so far:
+// front[n] after n swipes, the last entry from then on. "" is an unreadable
+// focus. The home app is com.home.
+type frontShell struct {
+	front  []string
+	swipes int
+}
+
+func (f *frontShell) Shell(cmd string) (string, error) {
+	switch {
+	case strings.HasPrefix(cmd, "input swipe"):
+		f.swipes++
+	case strings.Contains(cmd, "resolve-activity"):
+		return "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\ncom.home/.Launcher\n", nil
+	case strings.Contains(cmd, "mCurrentFocus"):
+		i := f.swipes
+		if i >= len(f.front) {
+			i = len(f.front) - 1
+		}
+		if f.front[i] == "" {
+			return "  mCurrentFocus=null", nil
+		}
+		return "  mCurrentFocus=Window{1 u0 " + f.front[i] + "/" + f.front[i] + ".Main}", nil
+	}
+	return "", nil
+}
+
+// The keyboard's client process is read from both forms of the line:
+// Android 14's and Android 13's.
+func TestImeClientPidReadsBothForms(t *testing.T) {
+	for _, line := range []string{
+		"mCurClient=ClientState{a9bbbf6 mUid=10410 mPid=4242 mSelfReportedDisplayId=0}",
+		"  mCurClient=ClientState{4644eec uid=13426 pid=4242 displayId=0} mCurSeq=51",
+	} {
+		if m := imeClientPid.FindStringSubmatch(line); m == nil || m[1] != "4242" {
+			t.Errorf("%q: got %v, want pid 4242", line, m)
+		}
+	}
+}

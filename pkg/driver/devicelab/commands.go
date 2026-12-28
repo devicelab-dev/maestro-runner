@@ -1715,7 +1715,8 @@ func (d *Driver) hideKeyboard(_ *flow.HideKeyboardStep) *core.CommandResult {
 }
 
 var (
-	imeClientPid = regexp.MustCompile(`mCurClient=ClientState\{[^}]*mPid=(\d+)`)
+	// Android 14 prints "mPid=4242", Android 13 "pid=4242".
+	imeClientPid = regexp.MustCompile(`mCurClient=ClientState\{[^}]*\b(?:mPid|pid)=(\d+)`)
 	focusWindow  = regexp.MustCompile(`mCurrentFocus=Window\{\S+ u\d+ ([^/\s}]+)`)
 )
 
