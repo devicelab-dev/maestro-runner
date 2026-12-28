@@ -556,3 +556,16 @@ func TestAllPermissionSkipsRefusedServices(t *testing.T) {
 		t.Fatal("all should fail when every call fails")
 	}
 }
+
+// A link simctl would cut short is refused before simctl is asked.
+func TestOpenLinkRefusesALinkTheSimulatorWouldCut(t *testing.T) {
+	d, _, sl := newTestDriver(t, nil)
+	long := "app://home?q=" + strings.Repeat("a", core.SimulatorOpenURLMaxBytes)
+	res := d.Execute(&flow.OpenLinkStep{Link: long})
+	if res.Success || !strings.Contains(res.Message, "simulator opens at most 2047") {
+		t.Fatalf("got success=%v %q; want a refusal", res.Success, res.Message)
+	}
+	if sl.has("openurl") {
+		t.Error("simctl openurl was still called")
+	}
+}

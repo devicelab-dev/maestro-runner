@@ -1975,6 +1975,9 @@ func (d *Driver) openLink(step *flow.OpenLinkStep) *core.CommandResult {
 //     deep-link delivery.
 func (d *Driver) openURL(url string) error {
 	if d.info != nil && d.info.IsSimulator && d.udid != "" {
+		if err := core.CheckSimulatorURL(url); err != nil {
+			return err
+		}
 		cmd := exec.Command("xcrun", "simctl", "openurl", d.udid, url)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("simctl openurl: %w: %s", err, strings.TrimSpace(string(output)))

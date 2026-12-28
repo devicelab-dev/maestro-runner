@@ -530,6 +530,8 @@ func (d *Driver) openLink(link string, autoVerify *bool) *core.CommandResult {
 		if _, err := d.call("device", &Args{Action: "openURL", Value: link}); err != nil {
 			return core.ErrorResult(err, fmt.Sprintf("openLink failed: %v", err))
 		}
+	} else if err := core.CheckSimulatorURL(link); err != nil {
+		return core.ErrorResult(err, fmt.Sprintf("openLink failed: %v", err))
 	} else if _, err := d.runSimctl("openurl", d.udid, link); err != nil {
 		return core.ErrorResult(err, fmt.Sprintf("openLink failed: %v", err))
 	}

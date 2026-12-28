@@ -994,6 +994,9 @@ func (d *Driver) handleOpenLink(s *flow.OpenLinkStep) *core.CommandResult {
 	if s.Link == "" {
 		return core.ErrorResult(fmt.Errorf("no link specified"), "no link")
 	}
+	if err := core.CheckSimulatorURL(s.Link); err != nil {
+		return core.ErrorResult(err, fmt.Sprintf("openurl failed: %v", err))
+	}
 	if out, err := exec.Command("xcrun", "simctl", "openurl", d.udid, s.Link).CombinedOutput(); err != nil {
 		return core.ErrorResult(err, fmt.Sprintf("openurl failed: %s", strings.TrimSpace(string(out))))
 	}
