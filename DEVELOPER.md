@@ -24,6 +24,8 @@ How the code is organized and how to extend it.
 | `pkg/config` | Configuration file loading (`config.yaml`) |
 | `pkg/core` | Core types: Driver interface, CommandResult, Status, Artifacts |
 | `pkg/device` | Android device management via ADB |
+| `pkg/apksim` | apksim control-socket client, view dump to UIAutomator XML |
+| `pkg/driver/apksim` | apksim driver (Android, experimental): the UIAutomator2 driver over the control socket |
 | `pkg/driver/appium` | Appium driver (Android/iOS, local and cloud) |
 | `pkg/driver/uiautomator2` | UIAutomator2 driver (Android, direct) |
 | `pkg/driver/wda` | WebDriverAgent driver (iOS) |

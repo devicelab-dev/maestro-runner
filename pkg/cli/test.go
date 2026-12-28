@@ -1817,7 +1817,7 @@ func executeSingleDevice(cfg *RunConfig, flows []flow.Flow) (*executor.RunResult
 
 	logger.Info("Driver created: %s on %s", driver.GetPlatformInfo().Platform, driver.GetPlatformInfo().DeviceName)
 
-	driverName := resolveDriverName(cfg, cfg.Platform)
+	driverName := reportedDriverName(cfg, cfg.Platform, driver)
 	deviceInfo := buildDeviceReport(driver)
 
 	if cfg.Record {
@@ -1874,7 +1874,7 @@ func executeSingleDevice(cfg *RunConfig, flows []flow.Flow) (*executor.RunResult
 //	    result, _ := cli.ExecuteFlowWithDriver(driver, cfg, *f)
 //	}
 func ExecuteFlowWithDriver(driver core.Driver, cfg *RunConfig, f flow.Flow) (*executor.RunResult, error) {
-	driverName := resolveDriverName(cfg, cfg.Platform)
+	driverName := reportedDriverName(cfg, cfg.Platform, driver)
 	deviceInfo := buildDeviceReport(driver)
 
 	if cfg.Record {
@@ -3160,9 +3160,8 @@ func createAppiumWorkers(cfg *RunConfig, count int) ([]executor.DeviceWorker, []
 
 // createParallelRunner builds the parallel runner with config.
 func createParallelRunner(cfg *RunConfig, workers []executor.DeviceWorker, platform string) *executor.ParallelRunner {
-	driverName := resolveDriverName(cfg, platform)
-
 	firstDriver := workers[0].Driver
+	driverName := reportedDriverName(cfg, platform, firstDriver)
 	deviceInfo := buildDeviceReport(firstDriver)
 	deviceInfo.Name = fmt.Sprintf("%d devices", len(workers))
 	runnerConfig := executor.RunnerConfig{

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devicelab-dev/maestro-runner/pkg/apksim"
 	"github.com/devicelab-dev/maestro-runner/pkg/core"
 )
 
@@ -32,6 +33,7 @@ type DeviceInfo struct {
 	SDK        string
 	Brand      string
 	IsEmulator bool
+	IsApksim   bool // an apksim instance, see pkg/apksim
 }
 
 // New creates an AndroidDevice for the given serial.
@@ -452,6 +454,7 @@ func (d *AndroidDevice) Info() (DeviceInfo, error) {
 	// Check if emulator
 	chars, _ := d.Shell("getprop ro.kernel.qemu")
 	info.IsEmulator = strings.TrimSpace(chars) == "1"
+	info.IsApksim = apksim.IsApksim(d)
 
 	return info, nil
 }

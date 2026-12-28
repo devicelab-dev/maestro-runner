@@ -1,0 +1,25 @@
+{"display": {"width": 1080, "height": 2400, "densityDpi": 420, "rotation": 0},
+ "windows": [
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity/android.view.ViewRootImpl@911f780",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+     {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+      {"class": "android.view.ViewStub", "id": "action_mode_bar_stub", "resourceId": "android:id/action_mode_bar_stub", "bounds": [0, 0, 0, 0], "visibility": "GONE", "shown": false, "enabled": true},
+      {"class": "android.widget.FrameLayout", "id": "content", "resourceId": "android:id/content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "androidx.compose.ui.platform.ComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+        {"class": "androidx.compose.ui.platform.AndroidComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "focusable": true, "enabled": true, "children": [
+         {"class": "android.view.View", "bounds": [0, 0, 0, 0], "visibility": "VISIBLE", "shown": true, "enabled": true},
+         {"virtual": true, "virtualId": 2, "class": "android.view.View", "bounds": [0, 0, 1080, 2400], "shown": true, "enabled": true, "children": [
+          {"virtual": true, "virtualId": 24, "class": "android.widget.TextView", "bounds": [42, 42, 403, 137], "shown": true, "text": "List Screen", "enabled": true},
+          {"virtual": true, "virtualId": 25, "class": "android.view.View", "id": "long_list", "bounds": [0, 179, 1080, 2400], "shown": true, "enabled": true, "children": [
+           {"virtual": true, "virtualId": 47, "class": "android.widget.TextView", "bounds": [42, 185, 1038, 248], "shown": true, "text": "Item 11", "enabled": true},
+           {"virtual": true, "virtualId": 49, "class": "android.widget.TextView", "bounds": [42, 332, 1038, 395], "shown": true, "text": "Item 12", "enabled": true},
+           {"virtual": true, "virtualId": 69, "class": "android.widget.TextView", "bounds": [42, 2390, 1038, 2400], "shown": true, "text": "Item 26", "enabled": true}
+          ]}
+         ]}
+        ]}
+       ]}
+      ]}
+     ]}
+    ]}}
+ ]}

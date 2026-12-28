@@ -1,0 +1,32 @@
+{"display": {"width": 1080, "height": 2400, "densityDpi": 420, "rotation": 0},
+ "windows": [
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity/android.view.ViewRootImpl@911f780",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "INVISIBLE", "shown": false, "enabled": true, "children": [
+     {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": false, "enabled": true, "children": [
+      {"class": "android.view.ViewStub", "id": "action_mode_bar_stub", "resourceId": "android:id/action_mode_bar_stub", "bounds": [0, 0, 0, 0], "visibility": "GONE", "shown": false, "enabled": true},
+      {"class": "android.widget.FrameLayout", "id": "content", "resourceId": "android:id/content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": false, "enabled": true, "children": [
+       {"class": "androidx.compose.ui.platform.ComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": false, "enabled": true, "children": [
+        {"class": "androidx.compose.ui.platform.AndroidComposeView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": false, "focusable": true, "enabled": true, "children": [
+         {"class": "android.view.View", "bounds": [0, 0, 0, 0], "visibility": "VISIBLE", "shown": false, "enabled": true}
+        ]}
+       ]}
+      ]}
+     ]}
+    ]}},
+  {"name": "dev.maestrorunner.sample/dev.maestrorunner.sample.LegacyActivity/android.view.ViewRootImpl@b91cc9b",
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.LegacyActivity", "drawsFinished": 1, "root":
+    {"class": "com.android.internal.policy.DecorView", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+     {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+      {"class": "android.view.ViewStub", "id": "action_mode_bar_stub", "resourceId": "android:id/action_mode_bar_stub", "bounds": [0, 0, 0, 0], "visibility": "GONE", "shown": false, "enabled": true},
+      {"class": "android.widget.FrameLayout", "id": "content", "resourceId": "android:id/content", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+       {"class": "android.widget.LinearLayout", "bounds": [0, 0, 1080, 2400], "visibility": "VISIBLE", "shown": true, "enabled": true, "children": [
+        {"class": "android.widget.TextView", "id": "legacy_title", "resourceId": "dev.maestrorunner.sample:id/legacy_title", "bounds": [63, 63, 579, 141], "visibility": "VISIBLE", "shown": true, "text": "Legacy View Screen", "enabled": true},
+        {"class": "android.widget.EditText", "id": "legacy_input", "resourceId": "dev.maestrorunner.sample:id/legacy_input", "bounds": [63, 141, 1017, 259], "visibility": "VISIBLE", "shown": true, "text": "", "focusable": true, "enabled": true, "clickable": true},
+        {"class": "android.widget.Button", "id": "legacy_button", "resourceId": "dev.maestrorunner.sample:id/legacy_button", "bounds": [63, 259, 322, 385], "visibility": "VISIBLE", "shown": true, "text": "Legacy Go", "focusable": true, "enabled": true, "clickable": true},
+        {"class": "android.widget.TextView", "id": "legacy_result", "resourceId": "dev.maestrorunner.sample:id/legacy_result", "bounds": [63, 385, 63, 436], "visibility": "VISIBLE", "shown": true, "text": "", "enabled": true}
+       ]}
+      ]}
+     ]}
+    ]}}
+ ]}

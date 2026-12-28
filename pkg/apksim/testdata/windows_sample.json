@@ -1,0 +1,28 @@
+{
+ "display": "0 0 1080 2400",
+ "rotation": 0,
+ "refreshRate": 60,
+ "systemBars": "status=0px nav=0px",
+ "windows": [
+  {
+   "id": 1,
+   "title": "dev.maestrorunner.sample/dev.maestrorunner.sample.MainActivity",
+   "type": 1,
+   "activity": "dev.maestrorunner.sample/.MainActivity",
+   "parent": null,
+   "visibility": "VISIBLE",
+   "frame": "0 0 1080 2400",
+   "relayouts": 1,
+   "drawsFinished": 1,
+   "layerId": 1,
+   "shown": true,
+   "z": 2,
+   "format": -1,
+   "alpha": 1,
+   "dimAmount": null,
+   "surfaceInsets": "0 0 0 0"
+  }
+ ],
+ "focusedWindow": 1,
+ "inTouchMode": true
+}
