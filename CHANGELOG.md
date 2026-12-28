@@ -67,6 +67,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **`tapOn` and `tapOnPoint` expand `${...}` in a `point:` ([#320](https://github.com/devicelab-dev/maestro-runner/pull/320), [#319](https://github.com/devicelab-dev/maestro-runner/issues/319)).** `tapOn: {point: ${POINT}}` failed with "expected 'x, y' format, got: ${POINT}": the selector of a `tapOn` was expanded and its `point` was not. Thanks to @synology-davidlo.
 
+**DeviceLab Android: `scrollUntilVisible` stops when the app is gone and the home screen is in front.** If the app crashed or closed while the step was scrolling, the step kept swiping the launcher until its scrolls or its time ran out, and failed with "Element not found". It now ends at once and says the app left the screen. Another app coming to the front does not end the step, since a flow may have opened it on purpose.
+
+**iOS simulators: `openLink` refuses a link over 2,047 bytes.** `simctl openurl` passes on only that much of a URL and reports success, so a longer deep link opened the app on a cut route and the step passed. The step now fails and gives both sizes. A real iPhone is not affected.
+
+**WDA: a busy app no longer holds a step for the time of a spindump.** When the app is still busy after XCTest's own wait, XCTest takes a spindump of it for its report, and the step in flight does not return until that is done: tens of seconds on a loaded machine. The runner is now started with that turned off. The DeviceLab iOS driver already skipped it.
+
 **A workspace folder with `[`, `*` or `?` in its name runs its flows.** With a `flows:` list in `config.yaml`, the folder's own path was read as part of the pattern, so in a folder such as `tests [v2]` a pattern like `auth/*` matched nothing and the run found no flows. Only the pattern is a pattern now.
 
 **Android: `hideKeyboard` reads the app in front from the current state.** After an app stopped responding, Android's window dump opens with the state saved at that moment, and the step took the focused app from there. It could then treat the keyboard as another app's and send Escape where Back was right. DeviceLab driver.
