@@ -1804,14 +1804,8 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector) (*core.ElementInfo, 
 	if anchorSelector != nil {
 		_, anchorFilterType := getRelativeFilter(*anchorSelector)
 		if anchorFilterType != filterNone {
-			_, anchorInfo, err := d.findElementRelativeWithElements(*anchorSelector, allElements)
-			if err == nil && anchorInfo != nil {
-				anchors = []*ParsedElement{{
-					Text:      anchorInfo.Text,
-					Bounds:    anchorInfo.Bounds,
-					Enabled:   anchorInfo.Enabled,
-					Displayed: anchorInfo.Visible,
-				}}
+			if anchor, err := d.relativeElement(*anchorSelector, allElements); err == nil {
+				anchors = []*ParsedElement{anchor}
 			}
 		} else {
 			picked, err := core.PickAnchor(anchorMatches(allElements, *anchorSelector), anchorSelector.Index, elementBounds)
@@ -1865,8 +1859,12 @@ func (d *Driver) resolveRelativeSelector(sel flow.Selector) (*core.ElementInfo, 
 	}, nil
 }
 
-// findElementRelativeWithElements resolves a relative selector using pre-parsed elements.
-func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements []*ParsedElement) (*uiautomator2.Element, *core.ElementInfo, error) {
+// relativeElement resolves a relative selector using pre-parsed elements to the
+// element it matches. As an anchor of another relative selector it keeps its
+// place in the tree, so childOf and containsChild around it mean the same as
+// around an anchor matched directly; a copy holding only its bounds also
+// counted the element itself as containing itself.
+func (d *Driver) relativeElement(sel flow.Selector, allElements []*ParsedElement) (*ParsedElement, error) {
 	anchorSelector, filterType := getRelativeFilter(sel)
 
 	baseSel := flow.Selector{
@@ -1892,19 +1890,13 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 	if anchorSelector != nil {
 		_, anchorFilterType := getRelativeFilter(*anchorSelector)
 		if anchorFilterType != filterNone {
-			_, anchorInfo, err := d.findElementRelativeWithElements(*anchorSelector, allElements)
-			if err == nil && anchorInfo != nil {
-				anchors = []*ParsedElement{{
-					Text:      anchorInfo.Text,
-					Bounds:    anchorInfo.Bounds,
-					Enabled:   anchorInfo.Enabled,
-					Displayed: anchorInfo.Visible,
-				}}
+			if anchor, err := d.relativeElement(*anchorSelector, allElements); err == nil {
+				anchors = []*ParsedElement{anchor}
 			}
 		} else {
 			picked, err := core.PickAnchor(anchorMatches(allElements, *anchorSelector), anchorSelector.Index, elementBounds)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			anchors = picked
 			if filterType == filterChildOf && strings.TrimSpace(anchorSelector.Index) == "" && !anchorSelector.HasElementCriteria() && len(anchorSelector.ContainsDescendants) > 0 {
@@ -1924,7 +1916,7 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 		}
 		candidates = matchingCandidates
 	} else if anchorSelector != nil {
-		return nil, nil, fmt.Errorf("anchor element not found")
+		return nil, fmt.Errorf("anchor element not found")
 	}
 
 	if len(sel.ContainsDescendants) > 0 {
@@ -1932,15 +1924,23 @@ func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements 
 	}
 
 	if len(candidates) == 0 {
-		return nil, nil, fmt.Errorf("no elements match relative criteria")
+		return nil, fmt.Errorf("no elements match relative criteria")
 	}
 
 	candidates = SortCandidates(candidates, sel.Index)
 
 	if err := core.IndexError(len(candidates), sel.Index); err != nil {
+		return nil, err
+	}
+	return selectRelativeCandidate(candidates, sel.Index, filterType), nil
+}
+
+// findElementRelativeWithElements resolves a relative selector using pre-parsed elements.
+func (d *Driver) findElementRelativeWithElements(sel flow.Selector, allElements []*ParsedElement) (*uiautomator2.Element, *core.ElementInfo, error) {
+	selected, err := d.relativeElement(sel, allElements)
+	if err != nil {
 		return nil, nil, err
 	}
-	selected := selectRelativeCandidate(candidates, sel.Index, filterType)
 
 	clickableElem := GetClickableElement(selected)
 
