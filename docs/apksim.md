@@ -33,6 +33,18 @@ works on a phone, an emulator and apksim.
 The default driver needs the app id before it starts, which it takes from the flow's `appId`. It installs a copy of the
 agent pointed at that app, once per instance and app; nothing has to be built or signed by hand.
 
+Two options make the default driver faster. Both are off unless asked for:
+
+| Flag | What it does | Cost |
+|---|---|---|
+| `--apksim-spare` | Keeps a second instance standing by with the app installed and its data clean. A `launchApp` or `clearState` that clears state switches to it at once, and the instance left behind is cleared in the background | The memory of a second instance, and a few seconds at the start. Anything set outside the app's data (rotation, mock location) may not follow the switch |
+| `--apksim-fast-idle` | The idle check no longer waits for animations that leave the screen's elements unchanged | A tap can land in the middle of a screen transition. Use it only for apps without animated transitions |
+
+On the 10-flow sample suite (each flow clears state): 16.7 s, 12.6 s with the spare, 12.7 s with fast idle, 8.7 s with both.
+
+The spare is started the way the instance itself was (same profile and options), which the runner reads from the process
+list, so the instance must have been started with `android apksim -- adbd --instance NAME`.
+
 For parallel runs, start one instance per port, each with its own name, and list them:
 `--device 127.0.0.1:5584,127.0.0.1:5586`.
 

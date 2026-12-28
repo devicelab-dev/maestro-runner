@@ -65,6 +65,17 @@ func prepareApksimAgent(cfg *RunConfig, dev *device.AndroidDevice, instance stri
 		return err
 	}
 	printSetupSuccess("DeviceLab agent ready for " + cfg.AppID)
+	if cfg.ApksimSpare {
+		printSetupStep("Starting a spare apksim instance...")
+		timeout := time.Duration(cfg.DriverStartTimeout) * time.Second
+		if err := dev.StartApksimSpare(apksDir, cfg.AppID, timeout); err != nil {
+			// The run works without it, only slower.
+			logger.Warn("%v", err)
+			fmt.Printf("  %s⚠%s Warning: no spare instance, continuing without: %v\n", color(colorYellow), color(colorReset), err)
+			return nil
+		}
+		printSetupSuccess("Spare instance standing by")
+	}
 	return nil
 }
 

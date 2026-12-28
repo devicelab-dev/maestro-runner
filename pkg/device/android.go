@@ -25,7 +25,9 @@ type AndroidDevice struct {
 	driverLocalPort  int    // TCP port for DeviceLab Android Driver (Windows)
 	driverToken      string // per-start token the DeviceLab Android Driver requires
 
-	apksimAgent *apksimAgent // set on apksim when the agent runs inside the app
+	apksimAgent     *apksimAgent // set on apksim when the agent runs inside the app
+	apksimSpare     *apksimSpare // optional second instance standing by (apksim_spare.go)
+	apksimKeepAgent bool         // the next driver stop leaves the agent running
 }
 
 // DeviceInfo contains basic device information.

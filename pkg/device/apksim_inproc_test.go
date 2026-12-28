@@ -28,6 +28,12 @@ func TestUseApksimAgentMarksTheDevice(t *testing.T) {
 	if !d.ApksimInProcess() {
 		t.Error("device set up for the in-app agent does not report it")
 	}
+	if a := d.apksimAgent; a.serial != d.serial || a.instance != "inst" {
+		t.Errorf("agent bound to %q / %q", a.serial, a.instance)
+	}
+	if a := d.apksimAgent; a.healthy() {
+		t.Error("an agent that was never started reports healthy")
+	}
 }
 
 func TestInstallApksimAgentNeedsTheAppID(t *testing.T) {

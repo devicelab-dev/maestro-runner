@@ -206,6 +206,14 @@ MAESTRO_RUNNER_NO_UPDATE_CHECK=1 to skip the check; on CI the notice is not prin
 			Usage: "Disable automatic Flutter VM Service fallback",
 		},
 		&cli.BoolFlag{
+			Name:  "apksim-spare",
+			Usage: "apksim with the default (DeviceLab) driver: keep a second instance standing by with the app's data clean, so a launchApp or clearState that clears state switches to it at once. Faster for suites that clear state often; uses the memory of a second instance.",
+		},
+		&cli.BoolFlag{
+			Name:  "apksim-fast-idle",
+			Usage: "apksim with the default (DeviceLab) driver: do not wait for animations that leave the screen's elements unchanged. Faster, but a tap can land in the middle of a screen transition; use only for apps without animated transitions.",
+		},
+		&cli.BoolFlag{
 			Name:  "android-tcp-forward",
 			Usage: "Force TCP-to-TCP adb forward for Android drivers (auto-enabled when $DEVICEFARM_DEVICE_UDID is set; needed on AWS Device Farm and similar sandboxes that block localfilesystem:/localabstract: forwards)",
 		},
@@ -648,6 +656,10 @@ type RunConfig struct {
 	// Flutter
 	NoFlutterFallback bool // Disable automatic Flutter VM Service fallback
 
+	// apksim, DeviceLab agent inside the app
+	ApksimSpare    bool // keep a second instance standing by for clearState
+	ApksimFastIdle bool // the idle check does not wait for animations
+
 	// Android driver — TCP forward override
 	// Forces TCP-to-TCP adb forward instead of the Unix-socket forward
 	// we use on Linux/Mac. Auto-enabled when $DEVICEFARM_DEVICE_UDID is
@@ -915,6 +927,8 @@ func runTest(c *cli.Context) error {
 		NoAppInstall:       getBool("no-app-install"),
 		NoDriverInstall:    getBool("no-driver-install"),
 		NoFlutterFallback:  getBool("no-flutter-fallback"),
+		ApksimSpare:        getBool("apksim-spare"),
+		ApksimFastIdle:     getBool("apksim-fast-idle"),
 		AndroidTCPForward:  getBool("android-tcp-forward"),
 		Artifacts:          parseArtifactMode(getString("artifacts")),
 		UpdateScreenshots:  getBool("update-screenshots"),

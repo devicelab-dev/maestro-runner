@@ -174,6 +174,17 @@ func CreateAndroidDriver(cfg *RunConfig) (core.Driver, func(), error) {
 			}
 		}
 		driver, cleanup, err = createDeviceLabDriver(cfg, dev, info)
+		if apksimInstance != "" {
+			if err != nil {
+				dev.StopApksimSpare()
+			} else {
+				inner := cleanup
+				cleanup = func() {
+					inner()
+					dev.StopApksimSpare()
+				}
+			}
+		}
 	case apksimDriverName:
 		driver, cleanup, err = createApksimDriver(cfg, dev, apksimSock, info)
 	case "appium":
@@ -574,6 +585,9 @@ func createDeviceLabDriver(cfg *RunConfig, dev *device.AndroidDevice, info devic
 	settings := map[string]interface{}{"waitForIdleTimeout": cfg.WaitForIdleTimeout}
 	if os.Getenv("MAESTRO_DEVICELAB_SETTLE_DIAG") != "" {
 		settings["settleDiagnostics"] = true
+	}
+	if cfg.ApksimFastIdle && dev.ApksimInProcess() {
+		settings["inAppIdleIgnoresAnimations"] = true
 	}
 	if err := adapter.SetAppiumSettings(settings); err != nil {
 		fmt.Printf("  %s⚠%s Warning: failed to set driver settings: %v\n", color(colorYellow), color(colorReset), err)
