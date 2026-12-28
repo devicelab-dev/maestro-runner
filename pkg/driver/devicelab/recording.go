@@ -16,7 +16,12 @@ import (
 // default three minutes; a longer flow keeps its first three minutes. The file
 // is pulled to the host and removed from the device on stop.
 
-const recordingDevicePath = "/sdcard/maestro-runner-recording.mp4"
+const (
+	recordingDevicePath = "/sdcard/maestro-runner-recording.mp4"
+	// recordingLogPath holds what screenrecord printed, for the error when it
+	// does not start.
+	recordingLogPath = "/data/local/tmp/maestro-runner-screenrecord.log"
+)
 
 // StartScreenRecording implements core.ScreenRecorder.
 func (d *Driver) StartScreenRecording() error {
@@ -29,13 +34,20 @@ func (d *Driver) StartScreenRecording() error {
 
 	// The stdio redirects are load-bearing: a backgrounded child that inherits
 	// the adb shell's stdout either holds the session open or dies with it.
-	if _, err := d.device.Shell(fmt.Sprintf("screenrecord %s </dev/null >/dev/null 2>&1 &", recordingDevicePath)); err != nil {
+	// What screenrecord prints goes to a file, read back if it does not start.
+	_, _ = d.device.Shell("rm -f " + recordingLogPath)
+	if _, err := d.device.Shell(fmt.Sprintf("screenrecord %s </dev/null >%s 2>&1 &", recordingDevicePath, recordingLogPath)); err != nil {
 		return fmt.Errorf("start screenrecord: %w", err)
 	}
 	// screenrecord exits straight away on an unwritable path or unsupported
 	// resolution — confirm it is actually running before reporting success.
 	time.Sleep(300 * time.Millisecond)
 	if out, err := d.device.Shell("pgrep screenrecord"); err != nil || strings.TrimSpace(out) == "" {
+		reason, _ := d.device.Shell("cat " + recordingLogPath)
+		_, _ = d.device.Shell("rm -f " + recordingLogPath)
+		if reason = strings.Join(strings.Fields(reason), " "); reason != "" {
+			return fmt.Errorf("screenrecord did not start: %s", reason)
+		}
 		return fmt.Errorf("screenrecord did not start")
 	}
 	return nil

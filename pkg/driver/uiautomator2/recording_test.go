@@ -13,6 +13,7 @@ type recordingShell struct {
 	pgrepOut   []string // successive pgrep responses
 	pgrepCalls int
 	pulled     map[string]string // remote → local
+	printed    string            // what screenrecord wrote before exiting
 }
 
 func (s *recordingShell) Shell(cmd string) (string, error) {
@@ -24,6 +25,9 @@ func (s *recordingShell) Shell(cmd string) (string, error) {
 		}
 		s.pgrepCalls++
 		return out, nil
+	}
+	if strings.HasPrefix(cmd, "cat "+recordingLogPath) {
+		return s.printed, nil
 	}
 	return "", nil
 }
@@ -72,5 +76,14 @@ func TestStopScreenRecording_PullsAndCleansUp(t *testing.T) {
 	last := shell.commands[len(shell.commands)-1]
 	if last != "rm -f "+recordingDevicePath {
 		t.Errorf("device file not removed, last command: %s", last)
+	}
+}
+
+// A recording that does not start says what screenrecord printed.
+func TestStartScreenRecording_ReportsWhatScreenrecordPrinted(t *testing.T) {
+	shell := &recordingShell{printed: "Unable to open '/sdcard/x.mp4': Permission denied\n"}
+	err := (&Driver{device: shell}).StartScreenRecording()
+	if err == nil || !strings.Contains(err.Error(), "screenrecord did not start: Unable to open '/sdcard/x.mp4': Permission denied") {
+		t.Fatalf("got %v; want the device's message in the error", err)
 	}
 }
