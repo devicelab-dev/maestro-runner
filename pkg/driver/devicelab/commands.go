@@ -1743,12 +1743,25 @@ func (d *Driver) imeServesFocusedWindow() bool {
 	if i := strings.IndexAny(client, ":\x00"); i >= 0 {
 		client = client[:i] // "com.app:remote" runs in com.app
 	}
-	win, err := d.device.Shell("dumpsys window | grep mCurrentFocus")
-	if err != nil {
-		return false
+	return client != "" && d.focusedWindowPackage() == client
+}
+
+// focusedWindowPackage reads the package of the window that has focus now.
+// A plain `dumpsys window` opens with the state saved at the last ANR, whose
+// focus line names the app that hung, so only the sections holding the
+// current state are read: "displays" on Android 10 and later, "windows"
+// before that. Empty when it cannot be read.
+func (d *Driver) focusedWindowPackage() string {
+	for _, section := range []string{"displays", "windows"} {
+		out, err := d.device.Shell("dumpsys window " + section + " | grep mCurrentFocus")
+		if err != nil {
+			continue
+		}
+		if f := focusWindow.FindStringSubmatch(out); f != nil {
+			return f[1]
+		}
 	}
-	f := focusWindow.FindStringSubmatch(win)
-	return client != "" && f != nil && f[1] == client
+	return ""
 }
 
 // waitKeyboardHidden waits for the keyboard's close animation (~300ms).
