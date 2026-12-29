@@ -1,5 +1,10 @@
 # apksim (experimental)
 
+**Credit:** apksim support in maestro-runner was started by [@tajchert](https://github.com/tajchert), who built the first
+driver for it ([#322](https://github.com/devicelab-dev/maestro-runner/pull/322)) and wrote the sample app and the benchmark
+used below. We built on that work with a DeviceLab driver that runs inside the app, and the spare and fast-idle options.
+Thank you.
+
 apksim, part of the Android CLI, runs an Android app natively on macOS (arm64) or Linux (x86_64) without an emulator.
 maestro-runner drives it with one of two drivers, and existing flows run unchanged unless they use something listed under
 [Limits](#limits).
@@ -40,18 +45,26 @@ Two options make the default driver faster. Both are off unless asked for:
 | `--apksim-spare` | Keeps a second instance standing by with the app installed and its data clean. A `launchApp` or `clearState` that clears state switches to it at once, and the instance left behind is cleared in the background. Flows that never clear state gain nothing from it | The memory of a second instance, and a few seconds at the start. Anything set outside the app's data (rotation, mock location) may not follow the switch |
 | `--apksim-fast-idle` | The idle check no longer waits for animations that leave the screen's elements unchanged | A tap can land in the middle of a screen transition. Use it only for apps without animated transitions |
 
-On a sample suite of 10 flows that each clear state, on apksim:
-
-| Run | Flow time |
-|---|---|
-| `--driver uiautomator2` | 42 s |
-| DeviceLab inside the app (the default) | 16.7 s |
-| With `--apksim-spare` | 12.6 s |
-| With `--apksim-fast-idle` | 12.7 s |
-| With both | 8.7 s |
-
 The spare is started the way the instance itself was (same profile and options), which the runner reads from the process
 list, so the instance must have been started with `android apksim -- adbd --instance NAME`.
+
+## How fast it is
+
+| Same 10 flows, same sample app | Time | Measured by |
+|---|---|---|
+| Maestro CLI on an emulator | 114.1 s | [@tajchert](https://github.com/tajchert) |
+| maestro-runner on an emulator | 66.6 s | [@tajchert](https://github.com/tajchert) |
+| maestro-runner on apksim, control-socket driver (`--driver uiautomator2`) | 26.1 s | [@tajchert](https://github.com/tajchert) |
+| maestro-runner on apksim, DeviceLab inside the app (the default) | 16.7 s | us |
+| ... with `--apksim-spare` | 12.6 s | us |
+| ... with `--apksim-fast-idle` | 12.7 s | us |
+| ... with `--apksim-spare` and `--apksim-fast-idle` | **8.7 s** | us |
+
+The first three rows are [@tajchert](https://github.com/tajchert)'s own figures, medians of three runs on their machine, from
+[their benchmark](https://github.com/tajchert/maestro-runner-droidsim#benchmark). The last four are ours, on a different
+Mac, so read the two groups side by side rather than as one exact ratio: that driver took 42 s on our machine. Every flow in
+this suite clears the app's state, which is where the spare helps; a suite that never clears state gains nothing from it.
+`--apksim-fast-idle` is for apps without animated screen transitions.
 
 For parallel runs, start one instance per port, each with its own name, and list them:
 `--device 127.0.0.1:5584,127.0.0.1:5586`.
