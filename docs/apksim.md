@@ -1,9 +1,9 @@
 # apksim (experimental)
 
-**Credit:** apksim support in maestro-runner was started by [@tajchert](https://github.com/tajchert), who built the first
+**Credit:** apksim support in maestro-runner began with [@tajchert](https://github.com/tajchert), who built the first
 driver for it ([#322](https://github.com/devicelab-dev/maestro-runner/pull/322)) and wrote the sample app and the benchmark
-used below. We built on that work with a DeviceLab driver that runs inside the app, and the spare and fast-idle options.
-Thank you.
+used below. Thank you. We built on that work with a DeviceLab driver that runs inside the app, and the spare and
+fast-idle options.
 
 apksim, part of the Android CLI, runs an Android app natively on macOS (arm64) or Linux (x86_64) without an emulator.
 maestro-runner drives it with one of two drivers, and existing flows run unchanged unless they use something listed under

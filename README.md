@@ -140,10 +140,10 @@ All existing Maestro YAML flows work as-is — no changes needed. The driver als
 
 ## Android Without an Emulator (apksim, experimental)
 
-**Credit:** apksim support in maestro-runner was started by [@tajchert](https://github.com/tajchert), who built the first
+**Credit:** apksim support in maestro-runner began with [@tajchert](https://github.com/tajchert), who built the first
 driver for it ([#322](https://github.com/devicelab-dev/maestro-runner/pull/322)) and wrote the sample app and the benchmark
-used below. We built on that work with a DeviceLab driver that runs inside the app, and the spare and fast-idle options.
-Thank you.
+used below. Thank you. We built on that work with a DeviceLab driver that runs inside the app, and the spare and
+fast-idle options.
 
 [apksim](docs/apksim.md), part of Google's Android CLI, runs an Android app as an ordinary process on macOS or Linux:
 no emulator to boot, no system image. maestro-runner recognises an apksim device by itself, so the command is the same
