@@ -167,7 +167,8 @@ maestro-runner --device 127.0.0.1:5584 --app-file app.apk test flows/
 
 The first three rows are [@tajchert](https://github.com/tajchert)'s own figures, medians of three runs on their machine, from
 [their benchmark](https://github.com/tajchert/maestro-runner-droidsim#benchmark). The last four are ours, on a different
-Mac, so read the two groups side by side rather than as one exact ratio: that driver took 42 s on our machine. Every flow in
+Mac, so read the two groups side by side rather than as one exact ratio: that driver took 42 s on our machine. Our four are the flows' own time,
+without the runner's start; the next table has whole-command times. Every flow in
 this suite clears the app's state, which is where the spare helps; a suite that never clears state gains nothing from it.
 `--apksim-fast-idle` is for apps without animated screen transitions.
 
