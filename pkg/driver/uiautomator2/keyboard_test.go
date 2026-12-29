@@ -90,6 +90,32 @@ func TestParseKeyboardFrame(t *testing.T) {
 			want: &core.Bounds{X: 0, Y: 719, Width: 1920, Height: 481},
 		},
 		{
+			name: "Android 16 full-screen (extract mode) keyboard in landscape",
+			input: `    mAttrs={(0,0)(fillxfill) gr=BOTTOM CENTER_VERTICAL sim={adjust=resize} ty=INPUT_METHOD fmt=TRANSPARENT
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mGivenContentInsets=[0,996][0,0] mGivenVisibleInsets=[0,996][0,0]
+    mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false
+    Frames: parent=[104,84][2205,1080] display=[104,84][2205,1080] frame=[104,84][2205,1080] last=[104,84][2205,1080] insetsChanged=false
+    isOnScreen=true
+    isVisible=true`,
+			want: &core.Bounds{X: 104, Y: 84, Width: 2101, Height: 996},
+		},
+		{
+			name: "Android 13+ keyboard without touchable region uses Frames and content insets",
+			input: `    mViewVisibility=0x0 mHaveFrame=true
+    mGivenContentInsets=[0,1227][0,0]
+    Frames: parent=[0,105][1080,2340] display=[0,105][1080,2340] frame=[0,105][1080,2340]
+    isOnScreen=true`,
+			want: &core.Bounds{X: 0, Y: 1332, Width: 1080, Height: 1008},
+		},
+		{
+			name: "Android 13+ full-screen Frames without insets is ignored",
+			input: `    mViewVisibility=0x0 mHaveFrame=true
+    Frames: parent=[0,105][1080,2340] display=[0,105][1080,2340] frame=[0,105][1080,2340]
+    isOnScreen=true`,
+			want: nil,
+		},
+		{
 			name: "Android <=12 full-screen bare mFrame without insets is ignored",
 			input: `  Window #0 Window{928c20e u0 InputMethod}:
     mFrame=[0,42][1920,1200]
