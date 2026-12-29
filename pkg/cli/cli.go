@@ -203,6 +203,7 @@ Examples:
 			devicesCommand,
 			doctorCommand,
 			screenshotCommand,
+			serverCommand,
 			skillsCommand,
 		},
 	}
