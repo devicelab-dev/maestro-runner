@@ -66,6 +66,25 @@ Mac, so read the two groups side by side rather than as one exact ratio: that dr
 this suite clears the app's state, which is where the spare helps; a suite that never clears state gains nothing from it.
 `--apksim-fast-idle` is for apps without animated screen transitions.
 
+The same 10 flows with every row measured on one Mac (Apple silicon, medians of three runs, whole-command wall time):
+
+| | Time | Result |
+|---|---|---|
+| Maestro CLI 2.10 on an emulator | 162.4 s | 10 of 10 twice, 9 of 10 once |
+| maestro-runner on an emulator (DeviceLab) | 93.5 s | 10 of 10 |
+| maestro-runner on apksim, control-socket driver | 42.5 s | 10 of 10 |
+| maestro-runner on apksim, DeviceLab inside the app | 17.8 s | 10 of 10 |
+| ... with `--apksim-spare` | 15.3 s | 10 of 10 |
+| ... with `--apksim-fast-idle` | 14.0 s | 10 of 10 |
+| ... with both | **11.5 s** | 10 of 10 |
+
+| | Emulator | apksim |
+|---|---|---|
+| Start | 22.9 s (cold boot) | 0.5 s |
+| Memory in use | 2.3 GB | about 0.55 GB (0.9 GB with the spare, which is a second instance) |
+
+The emulator row for maestro-runner varied a lot between runs (71 s to 150 s); the apksim rows varied by under a second.
+
 For parallel runs, start one instance per port, each with its own name, and list them:
 `--device 127.0.0.1:5584,127.0.0.1:5586`.
 
