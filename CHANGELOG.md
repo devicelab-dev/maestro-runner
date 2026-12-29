@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.32] - 2026-12-29
+
+Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
+
+### ⚠️ Behaviour changes
+
+Each is described in full further down.
+
+- A file reached by `runFlow` or `retry` runs its own `onFlowStart` and `onFlowComplete` ([#277](https://github.com/devicelab-dev/maestro-runner/pull/277)).
+- A flow file made only of `runFlow` steps is one flow; add `suite: true` to keep the split ([#284](https://github.com/devicelab-dev/maestro-runner/pull/284)).
+- A `runFlow` or `runScript` skipped by its `when:` is reported as skipped, not passed ([#275](https://github.com/devicelab-dev/maestro-runner/pull/275)).
+- `scrollUntilVisible` with a `timeout:` of its own keeps looking until that timeout passes ([#283](https://github.com/devicelab-dev/maestro-runner/pull/283)).
+- A written `index: 0` counts matches by position ([#306](https://github.com/devicelab-dev/maestro-runner/issues/306)).
+- `childOf` with a nested `containsChild` anchor, or an anchor that is only `containsDescendants`, picks a different element ([#325](https://github.com/devicelab-dev/maestro-runner/pull/325), [#309](https://github.com/devicelab-dev/maestro-runner/issues/309)).
+- DeviceLab Android: `leftOf` and `rightOf` pick the nearest element ([#302](https://github.com/devicelab-dev/maestro-runner/pull/302)).
+- DeviceLab Android: `hideKeyboard` sends Back to a keyboard that is shown, not Escape ([#303](https://github.com/devicelab-dev/maestro-runner/issues/303)).
+
 ### Changed
 
 **A file reached by `runFlow` or `retry` runs its own `onFlowStart` and `onFlowComplete`, as in Maestro ([#277](https://github.com/devicelab-dev/maestro-runner/pull/277)).** Only its `env:` was applied before. Maestro runs a sub-flow's hooks around its commands, so a file written as a shared part (log in, open a screen) can set itself up and clean up after itself. A failing `onFlowStart` skips the file's steps, failing steps still run `onFlowComplete`, and a failing hook fails the `runFlow` (in a `retry`, the attempt). **This changes existing flows:** a `runFlow` of a file that has hooks now runs them.
@@ -24,17 +41,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **`retryTapIfNoChange: false` reads no hierarchy.** It was treated like `true` for the reads around a tap: two hierarchy reads per tap for nothing. Unset is still off, as in Maestro.
 
-**WDA: `waitToSettleTimeoutMs` compares screenshots, not hierarchies.** The step read the page source at least twice before the tap and twice after it, and one read takes about two seconds on a real iPhone, so a tap with `waitToSettleTimeoutMs: 500` took some eight seconds. After the tap it now waits, up to the same timeout, for two screenshots in a row to be identical, which is how this driver already settles before a step and how Maestro first checks on iOS. Before the tap the option no longer adds a wait of its own: the driver's settle, up to 3 s after a step that can move the screen, is what remains there. `retryTapIfNoChange: true` still compares hierarchies, and settles on screenshots as well.
+**WDA: `waitToSettleTimeoutMs` compares screenshots, not hierarchies ([#312](https://github.com/devicelab-dev/maestro-runner/pull/312)).** The step read the page source at least twice before the tap and twice after it, and one read takes about two seconds on a real iPhone, so a tap with `waitToSettleTimeoutMs: 500` took some eight seconds. After the tap it now waits, up to the same timeout, for two screenshots in a row to be identical, which is how this driver already settles before a step and how Maestro first checks on iOS. Before the tap the option no longer adds a wait of its own: the driver's settle, up to 3 s after a step that can move the screen, is what remains there. `retryTapIfNoChange: true` still compares hierarchies, and settles on screenshots as well.
+
+**WDA: taps and swipes no longer read the whole app first ([#272](https://github.com/devicelab-dev/maestro-runner/pull/272)).** For a touch at a point, XCTest took a snapshot of the app down to the driver's full depth before sending it, though the touch needs only the app's frame; on a heavy screen that read takes seconds. Coordinate gestures (tap, double tap, long press, swipe, drag) now go out at snapshot depth 1, and the depth is set back for finds and page sources. Measured by the contributor on five real iPhones, a tap went from a median of 0.7 to 1.2 s down to 0.31 to 0.38 s, and on a screen with a long live list from about 4 s to 0.9 s.
+
+**`scrollUntilVisible` with a `timeout:` of its own keeps looking until that timeout passes, as in Maestro ([#283](https://github.com/devicelab-dev/maestro-runner/pull/283)).** The step stopped as soon as the screen no longer moved, so a list that fills late was missed. With its own `timeout:` it now keeps looking after the end of the content and fails only when the timeout passes; on the Android drivers and Appium it is also no longer cut at the default 20 scrolls when no `maxScrolls` is given. **This changes existing flows:** such a step whose element is not there, `optional: true` ones included, now takes the whole timeout. A step without a `timeout:` is unchanged.
 
 ### Added
 
-**WDA: `--launch-env NAME=value` sets an environment variable for every launch the runner makes.** It is repeatable, and covers the launch that comes with a new session as well as each `launchApp`, whose own `environment` wins for the same name. An app that iOS starts itself, for an `openLink` or a tap on its icon, does not get it. It is for what a whole run needs and a flow should not carry, such as a library search path on a real iPhone; on a simulator `launchctl setenv` could do it, and a device has no such place.
+**Experimental: Android flows run on apksim, without an emulator ([#307](https://github.com/devicelab-dev/maestro-runner/issues/307), [#322](https://github.com/devicelab-dev/maestro-runner/pull/322)).** apksim, part of Google's Android CLI, runs an Android app as an ordinary process on macOS (arm64) or Linux (x86_64). The runner recognises an apksim device by itself, so the same command works on a phone, an emulator and apksim, and other devices are unaffected:
+  ```bash
+  ANDROID_CLI_APKSIM=1 android apksim -- adbd --port 5584 --headless --instance apksim-5584 &
+  adb connect 127.0.0.1:5584
+  maestro-runner --device 127.0.0.1:5584 --app-file app.apk test flows/
+  ```
+  There are two drivers for it:
+  - **DeviceLab, the default, runs inside the app.** apksim runs one process per instance, the app or an instrumentation, so the agent is started as an instrumentation that targets the app under test: the runner points a bundled copy of the agent at the flow's `appId`, signs it and installs it, with no SDK tools needed. From inside the app the agent reads the real accessibility tree, so Compose test tags, React Native `testID`s and Flutter semantics are found, and for native and Compose apps it asks the app itself when it is idle instead of timing a quiet screen.
+  - **`--driver uiautomator2` drives the app from outside**, through apksim's control socket, with apksim's view dump as the hierarchy. It sees Android views only, and it keeps working when the app crashes. `--driver apksim` is the same driver under its first name.
 
-**Experimental: flows run on apksim, the Android CLI's emulator-free Android runtime ([#307](https://github.com/devicelab-dev/maestro-runner/issues/307)).** The new `apksim` driver is picked automatically when the device is apksim; other devices are unaffected. It drives the app through apksim's control socket, which is undocumented and can change with an Android CLI update. See [docs/apksim.md](docs/apksim.md) for setup and limits.
+  Two options make the default driver faster, both off unless asked for. `--apksim-spare` keeps a second instance standing by with the app installed and its data clean; a `launchApp` or `clearState` that clears state switches to it at once, and the instance left behind is cleared in the background. It does nothing for flows that never clear state. `--apksim-fast-idle` stops the idle check waiting for animations that leave the screen's elements unchanged; a tap can then land in the middle of a screen transition, so it is for apps without animated transitions. A sample suite of 10 flows that each clear state takes 16.7 s, 12.6 s with the spare, 12.7 s with fast idle and 8.7 s with both; the same suite takes 42 s with `--driver uiautomator2`.
 
-**Experimental: on apksim the DeviceLab driver is the default and runs inside the app.** apksim runs one process per instance, the app or an instrumentation, so the agent is started as an instrumentation that targets the app under test: the runner points a bundled copy of the agent at the flow's `appId`, signs it and installs it, with no SDK tools needed. From inside the app the agent reads the real accessibility tree, so Compose test tags, React Native `testID`s and Flutter semantics are found, and for native and Compose apps it asks the app itself when it is idle instead of timing a quiet screen. `--driver uiautomator2` on an apksim device selects the control-socket driver above (`--driver apksim` still works); other devices are unaffected. See `docs/apksim.md` for what each driver cannot do.
+  What to expect: an instance holds one app, with no system UI, other apps or Google Play services, and no screen recording. Some apps do not start under apksim at all. Neither driver uses a documented interface, so an Android CLI update can break them; tested with Android CLI 1.1.17205650 on macOS. Setup and the limits of each driver are in [docs/apksim.md](docs/apksim.md).
 
-**apksim: `--apksim-spare` and `--apksim-fast-idle` for the DeviceLab driver.** `--apksim-spare` keeps a second instance standing by with the app installed and its data clean; a `launchApp` or `clearState` that clears state switches to it at once and the instance left behind is cleared in the background. `--apksim-fast-idle` stops the idle check waiting for animations that leave the screen's elements unchanged; it is faster, and a tap can then land in the middle of a screen transition, so it is for apps without animated transitions. Both are off by default. A sample suite of 10 flows that each clear state takes 16.7 s, 12.6 s with the spare, 12.7 s with fast idle and 8.7 s with both.
+**WDA: `--launch-env NAME=value` sets an environment variable for every launch the runner makes ([#323](https://github.com/devicelab-dev/maestro-runner/pull/323)).** It is repeatable, and covers the launch that comes with a new session as well as each `launchApp`, whose own `environment` wins for the same name. An app that iOS starts itself, for an `openLink` or a tap on its icon, does not get it. It is for what a whole run needs and a flow should not carry, such as a library search path on a real iPhone; on a simulator `launchctl setenv` could do it, and a device has no such place.
 
 **`repeat` takes `timeout:` (ms).** Once it has passed, no new round starts; the round running finishes and the step passes. It takes `${...}`. A `while` without `times` or `timeout` still stops at 1000 rounds, and now says so.
 
@@ -51,21 +80,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **HTML report: the steps follow the screen recording ([#237](https://github.com/devicelab-dev/maestro-runner/issues/237)).** With `--record` (or `--video`), opening a flow's recording puts it beside the steps: the step the video is at is marked as it plays, and each step has its time on the video; a click on it plays the recording from that step. Steps inside `runFlow`, `repeat` and `retry` are included. `report.json` gains `artifacts.videoStartTime` in each flow's file; the times are within about a second, as a recorder takes a moment to produce its first frame. A report made by an older version shows the recording as before.
 
-**The steps inside a `runFlow`, `repeat` or `retry` are in the report as they run ([#276](https://github.com/devicelab-dev/maestro-runner/pull/276)).** They were written only when the outer step ended, so a long `runFlow` showed as one running step until it finished. The flow's file now gains them while the step runs, written at most four times a second, so a large `repeat` takes the same time as before. The finished report is unchanged.
+**The steps inside a `runFlow`, `repeat` or `retry` are in the report as they run ([#276](https://github.com/devicelab-dev/maestro-runner/pull/276)).** They were written only when the outer step ended, so a long `runFlow` showed as one running step until it finished. The flow's file now gains them while the step runs, written at most four times a second, so a large `repeat` takes the same time as before. The finished report is unchanged. A flow whose step crashed keeps the steps written so far, with the nested step that was running ([#287](https://github.com/devicelab-dev/maestro-runner/pull/287)).
 
 **JUnit carries each flow's tags** as `<property name="tags" value="smoke, auth"/>`, as Maestro writes them. `report.json` is unchanged.
 
 ### Fixed
 
-**DeviceLab iOS: a real iPhone on iOS 17 or later starts even though Xcode 16 logs "The device is passcode protected".** Xcode 16 writes that line (`DTDKRemoteDeviceConnection`, `com.apple.mobile.notification_proxy`) for unlocked iOS 17+ devices while the test session starts normally. The driver read it as a locked phone, stopped xcodebuild and failed the start with "the iPhone is locked", with no retry. The lock messages now count only once xcodebuild has exited. A phone that is really locked still fails the start: xcodebuild exits with the message, prints nothing for the stall window, or the agent does not answer in time.
+**DeviceLab iOS: a real iPhone on iOS 17 or later starts even though Xcode 16 logs "The device is passcode protected" ([#321](https://github.com/devicelab-dev/maestro-runner/pull/321)).** Xcode 16 writes that line (`DTDKRemoteDeviceConnection`, `com.apple.mobile.notification_proxy`) for unlocked iOS 17+ devices while the test session starts normally. The driver read it as a locked phone, stopped xcodebuild and failed the start with "the iPhone is locked", with no retry. The lock messages now count only once xcodebuild has exited. A phone that is really locked still fails the start: xcodebuild exits with the message, prints nothing for the stall window, or the agent does not answer in time.
 
-**WDA: an app that crashes on launch in one flow does not fail the flows after it.** After four "app is not running" or lost-session errors within six seconds, with no step passing in between, the driver stops the flow with the crash diagnosis. It kept that verdict for as long as it lived, so in a folder run every later flow on the device failed at its first step with the same message. The verdict and the count now end with the flow, so errors in separate flows no longer add up to one. A flow whose own app keeps crashing still stops the same way.
+**WDA: an app that crashes on launch in one flow does not fail the flows after it ([#313](https://github.com/devicelab-dev/maestro-runner/pull/313)).** After four "app is not running" or lost-session errors within six seconds, with no step passing in between, the driver stops the flow with the crash diagnosis. It kept that verdict for as long as it lived, so in a folder run every later flow on the device failed at its first step with the same message. The verdict and the count now end with the flow, so errors in separate flows no longer add up to one. A flow whose own app keeps crashing still stops the same way.
 
 **`childOf` with an anchor that is only `containsDescendants` acts in the nearest container that holds a match ([#309](https://github.com/devicelab-dev/maestro-runner/issues/309)).** `childOf: {containsDescendants: [{text: "B"}]}` matches every element whose bounds hold "B", up to the root, and the anchors were tried in document order, so the root won and the step acted on the first match on the screen: in a list, the first row's button, whichever row held "B". The anchors are now tried from the innermost out, so in a list the step acts in the row that holds "B", which is what Maestro does on such a list. An `index:` on the step now counts inside that row, not over the whole screen. An anchor with an `id`, `text`, size, state or `index:` of its own is unchanged. In the DeviceLab Android, UIAutomator2, Appium and WDA drivers.
 
-**DeviceLab Android: `childOf` around a nested `containsChild` finds the element ([#325](https://github.com/devicelab-dev/maestro-runner/pull/325), [#324](https://github.com/devicelab-dev/maestro-runner/issues/324)).** `childOf: {containsChild: {containsChild: X}}` failed with "no elements match relative criteria" where Maestro finds the row that holds X: an anchor that was itself relative lost its place in the tree, so the middle level picked the element it was given, not the one around it. **This can change existing flows:** such an anchor is now the element its selector matched, as when it is the anchor directly; before, it took the bounds of the nearest clickable element around it, so `below: {text: X, childOf: {id: list}}` now measures from X itself. Thanks to @synology-davidlo.
+**DeviceLab Android: `childOf` around a nested `containsChild` finds the element ([#325](https://github.com/devicelab-dev/maestro-runner/pull/325), [#324](https://github.com/devicelab-dev/maestro-runner/issues/324)).** `childOf: {containsChild: {containsChild: X}}` failed with "no elements match relative criteria" where Maestro finds the row that holds X: an anchor that was itself relative lost its place in the tree, so the middle level picked the element it was given, not the one around it. **This can change existing flows:** such an anchor is now the element its selector matched, as when it is the anchor directly; before, it took the bounds of the nearest clickable element around it, so `below: {text: X, childOf: {id: list}}` now measures from X itself.
 
-**`tapOn` and `tapOnPoint` expand `${...}` in a `point:` ([#320](https://github.com/devicelab-dev/maestro-runner/pull/320), [#319](https://github.com/devicelab-dev/maestro-runner/issues/319)).** `tapOn: {point: ${POINT}}` failed with "expected 'x, y' format, got: ${POINT}": the selector of a `tapOn` was expanded and its `point` was not. Thanks to @synology-davidlo.
+**`tapOn` and `tapOnPoint` expand `${...}` in a `point:` ([#320](https://github.com/devicelab-dev/maestro-runner/pull/320), [#319](https://github.com/devicelab-dev/maestro-runner/issues/319)).** `tapOn: {point: ${POINT}}` failed with "expected 'x, y' format, got: ${POINT}": the selector of a `tapOn` was expanded and its `point` was not.
 
 **DeviceLab Android: `scrollUntilVisible` stops when the app is gone and the home screen is in front.** If the app crashed or closed while the step was scrolling, the step kept swiping the launcher until its scrolls or its time ran out, and failed with "Element not found". It now ends at once and says the app left the screen. Another app coming to the front does not end the step, since a flow may have opened it on purpose.
 
@@ -81,7 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **DeviceLab Android: `hideKeyboard` no longer sends Escape to the app ([#303](https://github.com/devicelab-dev/maestro-runner/issues/303)).** The step sent Escape first, and most keyboards pass that key on to the app, which can act on it: a dialog that closes on Escape closed with the keyboard, and the next step failed. While the keyboard is shown for the focused app the step now sends Back once, which the keyboard takes and the app never sees. Back is still never sent with no keyboard up. Escape is kept only for a keyboard left on screen by another app.
 
-**UIAutomator2 driver: a hidden keyboard no longer blocks taps and asserts on Android 12 and older ([#304](https://github.com/devicelab-dev/maestro-runner/pull/304)).** On some devices (a Xiaomi tablet on Android 8.1, for one) the hidden keyboard window keeps a full-screen frame, and every `tapOn` and `assertVisible` below the status bar failed with "keyboard is covering it". The keyboard's frame is now read as the DeviceLab driver reads it: a hidden window is skipped, and a full-screen frame is cut down by its content insets. Thanks to @darkmanno6.
+**UIAutomator2 driver: a hidden keyboard no longer blocks taps and asserts on Android 12 and older ([#304](https://github.com/devicelab-dev/maestro-runner/pull/304)).** On some devices (a Xiaomi tablet on Android 8.1, for one) the hidden keyboard window keeps a full-screen frame, and every `tapOn` and `assertVisible` below the status bar failed with "keyboard is covering it". The keyboard's frame is now read as the DeviceLab driver reads it: a hidden window is skipped, and a full-screen frame is cut down by its content insets.
 
 **iOS (DeviceLab): a view the app draws on top of a presented screen is found ([#285](https://github.com/devicelab-dev/maestro-runner/issues/285)).** A sheet built as a plain view and added to the window over a presented view controller was missing from `hierarchy`, and its elements were never found, while `--driver wda` had them. The tree leaves out what is behind a modal view, so a tap cannot land on a button behind a sheet, and a presented screen counts as modal: that also dropped what the app drew over it. The driver now reads that too: when a lookup misses, it asks the agent again for what is drawn on top of the modal view (after the first miss, then at 1, 2, 4 and 8 s of waiting), `assertNotVisible` and `extendedWaitUntil: notVisible` check it once before they pass, and `hierarchy` always shows it. Content behind a modal view is still left out.
 
@@ -95,17 +124,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **A flow that fails in `onFlowStart` shows why in the report ([#299](https://github.com/devicelab-dev/maestro-runner/issues/299)).** The hook's steps were never written into the flow's detail, so `report.html` showed only the flow's first command, not run, with no error and no screenshot. The steps `onFlowStart` and `onFlowComplete` ran are now listed in `report.html` and Allure as a group before and after the flow's commands, each with its status, error and screenshot; JUnit attaches the failing hook step's screenshot. In `flows/flow-NNN.json` they are two new lists, `onFlowStart` and `onFlowComplete`, beside `commands`, whose entries and indexes are unchanged. After a failed `onFlowStart` the flow's own commands are `skipped`, not `pending`.
 
-**DeviceLab Android: `copyTextFrom` copies the content-desc of an element that has no text.** The step passed but copied an empty string, so labels that Compose and React Native apps expose only as a content-desc could not be copied. (#300)
+**DeviceLab Android: `copyTextFrom` copies the content-desc of an element that has no text.** The step passed but copied an empty string, so labels that Compose and React Native apps expose only as a content-desc could not be copied. ([#300](https://github.com/devicelab-dev/maestro-runner/issues/300))
 
-**DeviceLab Android: `leftOf` and `rightOf` pick the nearest element, not the one with the smallest horizontal gap.** They ranked matches by the gap along x alone, so a control in another row that started nearer won over the one beside the anchor: `{rightOf: "Sound"}` on a dialog's first row tapped the navigation bar's Home button instead of the switch in the label's row. They now rank by the distance between centres, as Maestro and the iOS driver do. `below` and `above` are unchanged.
+**DeviceLab Android: `leftOf` and `rightOf` pick the nearest element, not the one with the smallest horizontal gap ([#302](https://github.com/devicelab-dev/maestro-runner/pull/302)).** They ranked matches by the gap along x alone, so a control in another row that started nearer won over the one beside the anchor: `{rightOf: "Sound"}` on a dialog's first row tapped the navigation bar's Home button instead of the switch in the label's row. They now rank by the distance between centres, as Maestro and the iOS driver do. `below` and `above` are unchanged.
 
-**DeviceLab Android: a step right after leaving Chrome looks in the app, not on the dead CDP connection.** When the app opened Chrome and the flow went back to the app, the runner could notice Chrome's DevTools socket only after the Back, take the next step into browser mode and lose the socket at once. `tapOn`, `inputText` and `eraseText` then kept polling the closed connection until the timeout (`Element not found: CDP connection dead`) while the element was on the app's screen. They now go back to the app's lookup, in the time the step has left. While the browser socket is still there they stay on CDP as before.
+**DeviceLab Android: a step right after leaving Chrome looks in the app, not on the dead CDP connection ([#295](https://github.com/devicelab-dev/maestro-runner/pull/295)).** When the app opened Chrome and the flow went back to the app, the runner could notice Chrome's DevTools socket only after the Back, take the next step into browser mode and lose the socket at once. `tapOn`, `inputText` and `eraseText` then kept polling the closed connection until the timeout (`Element not found: CDP connection dead`) while the element was on the app's screen. They now go back to the app's lookup, in the time the step has left. While the browser socket is still there they stay on CDP as before.
 
-**DeviceLab: `longPressOn` and `doubleTapOn` with only a `point:` press that place on the screen, as `tapOn`'s `point:` does.** The point was read only as a place inside an element a selector found, so with no selector DeviceLab Android failed with `Element not found: no selector specified`, and DeviceLab iOS pressed the middle of whichever element a selector-less lookup found first (a status-bar clock, a widget) while the step passed. A `point:` next to a selector is unchanged: still a place inside that element.
+**DeviceLab: `longPressOn` and `doubleTapOn` with only a `point:` press that place on the screen, as `tapOn`'s `point:` does ([#288](https://github.com/devicelab-dev/maestro-runner/pull/288)).** The point was read only as a place inside an element a selector found, so with no selector DeviceLab Android failed with `Element not found: no selector specified`, and DeviceLab iOS pressed the middle of whichever element a selector-less lookup found first (a status-bar clock, a widget) while the step passed. A `point:` next to a selector is unchanged: still a place inside that element.
 
 **DeviceLab iOS: running tests no longer fills the iPhone's storage ([#298](https://github.com/devicelab-dev/maestro-runner/pull/298)).** The agent is one test that runs until the run stops it, and Xcode was recording the screen for all of it and never cleaning the recording up: about 150 MB of System Data per minute of testing on a real iPhone, until installs failed with "No space left on device". The agent now starts with screenshots instead of a recording and keeps no attachments, on real devices, simulators and `--driver devicelab-legacy`. Space already lost was only freed by erasing the iPhone in the report we have.
 
-**DeviceLab Android: in Chrome, `assertVisible`, `assertNotVisible`, `tapOn` and the other finds also see Chrome's own UI.** With Chrome in front every find went to the page over CDP, so the address bar (`com.android.chrome:id/url_bar`), the tab switcher and the menu were never found: `assertVisible` on the address bar failed on every page. Once the page has answered for a second, without a break, that it does not hold a text or id selector, the selector is looked up on the screen, outside the `android.webkit.WebView` that holds the page and the frames around it, so a page text is not matched twice. While the page cannot be asked (still loading or `about:blank`, CDP not answering) the step waits for it, so `tapOn: {id: content}` does not tap the `android:id/content` frame, and a page that draws its own `Home` link a moment after it loaded is not answered for by Chrome's Home button. `assertNotVisible` passes only when the element is gone from both. CSS, relative and index selectors stay on the page.
+**DeviceLab Android: in Chrome, `assertVisible`, `assertNotVisible`, `tapOn` and the other finds also see Chrome's own UI ([#296](https://github.com/devicelab-dev/maestro-runner/pull/296)).** With Chrome in front every find went to the page over CDP, so the address bar (`com.android.chrome:id/url_bar`), the tab switcher and the menu were never found: `assertVisible` on the address bar failed on every page. Once the page has answered for a second, without a break, that it does not hold a text or id selector, the selector is looked up on the screen, outside the `android.webkit.WebView` that holds the page and the frames around it, so a page text is not matched twice. While the page cannot be asked (still loading or `about:blank`, CDP not answering) the step waits for it, so `tapOn: {id: content}` does not tap the `android:id/content` frame, and a page that draws its own `Home` link a moment after it loaded is not answered for by Chrome's Home button. `assertNotVisible` passes only when the element is gone from both. CSS, relative and index selectors stay on the page.
 
 **`appId: ${X}` can use an `X` from the flow's own `env:`.** The appId was expanded before the flow's `env:` was applied, so it read "undefined"; only `-e` worked.
 
@@ -121,7 +150,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **DeviceLab iOS: tapping a notification banner on the home screen opens it ([#292](https://github.com/devicelab-dev/maestro-runner/issues/292)).** A tap near the top of the screen first swiped a notification banner away, so a banner sliding in over the app did not swallow a tap meant for the element under it. With the app closed that also removed the banner a flow was tapping: `tapOn: "<notification text>"` passed, the banner was gone and the tap landed on the home screen. On the home screen the banner now stays and takes the tap. With an app in front it is still cleared, as before.
 
+**DeviceLab iOS simulators: starting the agent brings back the app that was in front ([#274](https://github.com/devicelab-dev/maestro-runner/pull/274), [#273](https://github.com/devicelab-dev/maestro-runner/issues/273)).** A fresh agent start sent the app that was in front to the background, so a `hierarchy` or a step that did not launch an app saw the wrong screen. The driver now reads which app is in front before it launches the agent and launches that app again once the agent answers: the same process on the same page, in about a quarter of a second. A re-attach to a running agent changes nothing.
+
+**DeviceLab Android, browser mode: connecting to Chrome closes only the tabs the runner opened ([#281](https://github.com/devicelab-dev/maestro-runner/pull/281)).** Every connect to Chrome's DevTools closed every tab but the one the runner keeps, so on a phone a person also uses, the first connect closed all of their open tabs. The tabs Chrome lists at the runner's first look are now never closed; the runner's own extra tabs are still closed, so the ones `openLink` opens do not pile up.
+
 **DeviceLab iOS: back-to-back airplane mode steps each bring the app back ([#252](https://github.com/devicelab-dev/maestro-runner/issues/252)).** The next step started while Settings was still in front, so only the first toggle returned to the app. The step now waits up to 3 s for the app to be in front again. An airplane mode step's outcome ("already enabled", …) now shows in the console and the reports.
+
+### Contributors
+
+[@luka-vladika-happening-xyz](https://github.com/luka-vladika-happening-xyz)
+1. A `runFlow`'s or a `retry`'s file runs its own hooks ([#277](https://github.com/devicelab-dev/maestro-runner/pull/277))
+2. A file made only of `runFlow` steps is one flow, and `suite: true` splits it ([#284](https://github.com/devicelab-dev/maestro-runner/pull/284), [#286](https://github.com/devicelab-dev/maestro-runner/pull/286), [#278](https://github.com/devicelab-dev/maestro-runner/issues/278))
+3. A step skipped by its `when:` is reported skipped ([#275](https://github.com/devicelab-dev/maestro-runner/pull/275))
+4. The steps inside a `runFlow` are in the report as they run, also after a crash ([#276](https://github.com/devicelab-dev/maestro-runner/pull/276), [#287](https://github.com/devicelab-dev/maestro-runner/pull/287))
+5. A `timeout` or a scroll `speed` may be a `${...}` expression ([#279](https://github.com/devicelab-dev/maestro-runner/pull/279))
+6. `scrollUntilVisible` with its own `timeout:` looks until it passes ([#283](https://github.com/devicelab-dev/maestro-runner/pull/283))
+7. WDA coordinate gestures at snapshot depth 1 ([#272](https://github.com/devicelab-dev/maestro-runner/pull/272))
+8. DeviceLab iOS: the agent's start brings back the app in front ([#274](https://github.com/devicelab-dev/maestro-runner/pull/274), [#273](https://github.com/devicelab-dev/maestro-runner/issues/273))
+9. DeviceLab Android: connecting to Chrome leaves the tabs that were open before ([#281](https://github.com/devicelab-dev/maestro-runner/pull/281))
+
+[@losey-kim](https://github.com/losey-kim)
+1. DeviceLab Android: in Chrome, finds also see Chrome's own UI ([#296](https://github.com/devicelab-dev/maestro-runner/pull/296))
+2. DeviceLab Android: a step right after leaving Chrome looks in the app ([#295](https://github.com/devicelab-dev/maestro-runner/pull/295))
+3. `longPressOn` and `doubleTapOn` with only a `point:` ([#288](https://github.com/devicelab-dev/maestro-runner/pull/288))
+4. DeviceLab Android: `leftOf` and `rightOf` pick the nearest element ([#302](https://github.com/devicelab-dev/maestro-runner/pull/302))
+
+[@tajchert](https://github.com/tajchert)
+1. The first apksim driver, over apksim's control socket ([#322](https://github.com/devicelab-dev/maestro-runner/pull/322))
+
+[@bulatgaleev](https://github.com/bulatgaleev)
+1. WDA: `--launch-env NAME=value` ([#323](https://github.com/devicelab-dev/maestro-runner/pull/323))
+2. WDA: `waitToSettleTimeoutMs` compares screenshots ([#312](https://github.com/devicelab-dev/maestro-runner/pull/312))
+3. WDA: a crash loop ends with the flow it happened in ([#313](https://github.com/devicelab-dev/maestro-runner/pull/313))
+
+[@synology-davidlo](https://github.com/synology-davidlo)
+1. `tapOn` expands `${...}` in a `point:` ([#320](https://github.com/devicelab-dev/maestro-runner/pull/320), [#319](https://github.com/devicelab-dev/maestro-runner/issues/319))
+2. DeviceLab Android: a nested `containsChild` anchor keeps its place in the tree ([#325](https://github.com/devicelab-dev/maestro-runner/pull/325), [#324](https://github.com/devicelab-dev/maestro-runner/issues/324))
+3. Reported `childOf` with only `containsDescendants` acting on the first row of a list ([#309](https://github.com/devicelab-dev/maestro-runner/issues/309))
+
+[@Jackson-park](https://github.com/Jackson-park)
+1. DeviceLab iOS: a passcode warning from a running xcodebuild does not fail the start ([#321](https://github.com/devicelab-dev/maestro-runner/pull/321))
+
+[@Atsushi570](https://github.com/Atsushi570)
+1. DeviceLab iOS: the agent's screen recording no longer fills the iPhone ([#298](https://github.com/devicelab-dev/maestro-runner/pull/298))
+
+[@darkmanno6](https://github.com/darkmanno6)
+1. UIAutomator2: a hidden keyboard no longer blocks taps on Android 12 and older ([#304](https://github.com/devicelab-dev/maestro-runner/pull/304))
+
+[@pranayairan](https://github.com/pranayairan)
+1. Asked for apksim support ([#307](https://github.com/devicelab-dev/maestro-runner/issues/307))
+
+[@kernoeb](https://github.com/kernoeb)
+1. Reported the driver not starting on Android 8.1 and older ([#301](https://github.com/devicelab-dev/maestro-runner/issues/301)) and `hideKeyboard` sending Escape to the app ([#303](https://github.com/devicelab-dev/maestro-runner/issues/303))
+
+[@ahmedu007](https://github.com/ahmedu007)
+1. Reported `waitForAnimationToEnd` failing on one failed screenshot ([#305](https://github.com/devicelab-dev/maestro-runner/issues/305)) and `index: 0` skipping the position order ([#306](https://github.com/devicelab-dev/maestro-runner/issues/306))
+
+[@jack6231](https://github.com/jack6231)
+1. Reported DeviceLab iOS missing a view drawn over a presented screen ([#285](https://github.com/devicelab-dev/maestro-runner/issues/285))
+
+[@phazei](https://github.com/phazei)
+1. Reported a flow failing in `onFlowStart` with no reason in the report ([#299](https://github.com/devicelab-dev/maestro-runner/issues/299))
+
+[@reeco-rgb](https://github.com/reeco-rgb)
+1. Reported `copyTextFrom` copying an empty string from a content-desc ([#300](https://github.com/devicelab-dev/maestro-runner/issues/300))
+
+[@REW1L](https://github.com/REW1L)
+1. Reported a web step hanging on a page that stops answering ([#294](https://github.com/devicelab-dev/maestro-runner/issues/294))
+
+[@VladyslavDmitriiev](https://github.com/VladyslavDmitriiev)
+1. Reported signing refusing a team profile with a legacy App ID prefix ([#293](https://github.com/devicelab-dev/maestro-runner/issues/293))
+
+[@turbogerald](https://github.com/turbogerald)
+1. Reported a tap on a notification banner dismissing it ([#292](https://github.com/devicelab-dev/maestro-runner/issues/292))
+
+[@georgetarazi-swipejobs](https://github.com/georgetarazi-swipejobs)
+1. Reported back-to-back airplane mode steps on DeviceLab iOS ([#252](https://github.com/devicelab-dev/maestro-runner/issues/252))
+
+[@kartikprakash1](https://github.com/kartikprakash1)
+1. Asked for the recording beside the flow's steps ([#237](https://github.com/devicelab-dev/maestro-runner/issues/237))
 
 ## [1.1.31] - 2026-11-11
 

@@ -37,10 +37,18 @@ Two options make the default driver faster. Both are off unless asked for:
 
 | Flag | What it does | Cost |
 |---|---|---|
-| `--apksim-spare` | Keeps a second instance standing by with the app installed and its data clean. A `launchApp` or `clearState` that clears state switches to it at once, and the instance left behind is cleared in the background | The memory of a second instance, and a few seconds at the start. Anything set outside the app's data (rotation, mock location) may not follow the switch |
+| `--apksim-spare` | Keeps a second instance standing by with the app installed and its data clean. A `launchApp` or `clearState` that clears state switches to it at once, and the instance left behind is cleared in the background. Flows that never clear state gain nothing from it | The memory of a second instance, and a few seconds at the start. Anything set outside the app's data (rotation, mock location) may not follow the switch |
 | `--apksim-fast-idle` | The idle check no longer waits for animations that leave the screen's elements unchanged | A tap can land in the middle of a screen transition. Use it only for apps without animated transitions |
 
-On the 10-flow sample suite (each flow clears state): 16.7 s, 12.6 s with the spare, 12.7 s with fast idle, 8.7 s with both.
+On a sample suite of 10 flows that each clear state, on apksim:
+
+| Run | Flow time |
+|---|---|
+| `--driver uiautomator2` | 42 s |
+| DeviceLab inside the app (the default) | 16.7 s |
+| With `--apksim-spare` | 12.6 s |
+| With `--apksim-fast-idle` | 12.7 s |
+| With both | 8.7 s |
 
 The spare is started the way the instance itself was (same profile and options), which the runner reads from the process
 list, so the instance must have been started with `android apksim -- adbd --instance NAME`.
@@ -49,6 +57,35 @@ For parallel runs, start one instance per port, each with its own name, and list
 `--device 127.0.0.1:5584,127.0.0.1:5586`.
 
 `MAESTRO_APKSIM_INSTANCE` names the instance when the device does not report one.
+
+## What has been run on it
+
+With the default driver, on macOS, against the same build on an Android emulator:
+
+| App | apksim | Emulator |
+|---|---|---|
+| A React Native app, 4 login flows | 4 of 4, 22 s | 4 of 4, 25 s |
+| React Native's RNTester, release build | 45 of 48, 296 s | 48 of 51, 478 s |
+| React Navigation's example (Expo dev client, repackaged) | 38 of 39, 576 s | 39 of 39, 733 s |
+| Flutter demo app, 7 flows | 6 of 7, 85 s | 6 of 7, 105 s |
+
+The flows that fail on apksim in this table fail on the emulator too, except one React Navigation flow that passed when
+run alone. Times are the flows' own; an emulator also has to boot, which apksim does not. The RNTester rows count flows
+differently (one run of the folder against one run per file), so compare them loosely.
+
+## A React Native app that crashes at start
+
+If the app stops at launch with `SoLoaderDSONotFoundError ... libdl.so`, its APK most likely stores `lib/*.so`
+uncompressed. Repackaging it with compressed libraries let the one app we tried start:
+
+```bash
+mkdir x && cd x && unzip -q ../app.apk && rm -f META-INF/*.RSA META-INF/*.SF META-INF/MANIFEST.MF
+zip -q -r -0 ../repacked-unaligned.apk . -x 'lib/*' && zip -q -r -6 ../repacked-unaligned.apk lib && cd ..
+zipalign -f 4 repacked-unaligned.apk repacked.apk
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android repacked.apk
+```
+
+`zipalign` and `apksigner` come with the Android SDK build tools. This changes how the file is packed, not the app.
 
 ## Limits
 
@@ -64,8 +101,11 @@ Default driver (DeviceLab, inside the app):
 - **An app crash ends the agent with it.** The step that was running fails, and the agent starts again with the next
   `launchApp`.
 - `launchApp`, `stopApp`, `killApp` and `clearState` end the whole instance process and start it again.
-- Some apps do not start under apksim at all, with or without the agent: newer React Native apps that load `libdl.so`
-  through SoLoader, and apps that use JNA or Filament.
+- Some apps do not start under apksim at all, with or without the agent: apps that use JNA or Filament, and React
+  Native apps whose APK stores its native libraries uncompressed (debug builds and Expo dev clients, typically). Those
+  crash at start with `SoLoaderDSONotFoundError: couldn't find DSO to load: libdl.so`. One such app started after its
+  APK was repackaged with the libraries compressed and signed again (see below); a release build of React Native's
+  own RNTester ran as it was.
 - An app whose pages are drawn by a WebView can stay blank. Use `--driver uiautomator2` for it, or an emulator.
 - Waits are shorter for native and Compose apps, where the agent can ask the app when it is idle. React Native and Flutter
   apps keep the usual timed waits.
