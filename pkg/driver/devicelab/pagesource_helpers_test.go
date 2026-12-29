@@ -413,6 +413,41 @@ func TestParseKeyboardFrame_TouchableRegion(t *testing.T) {
 	}
 }
 
+func TestParseKeyboardFrame_FullScreenKeyboard(t *testing.T) {
+	// Galaxy S26 Ultra, Android 16, Samsung Keyboard, landscape: the IME runs in
+	// full-screen (extract) mode. No touchable region and no mFrame; the frame is on
+	// the Frames: line and the content inset is the window's full height.
+	out := `    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mGivenContentInsets=[0,996][0,0] mGivenVisibleInsets=[0,996][0,0]
+    mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false
+    Frames: parent=[104,84][2205,1080] display=[104,84][2205,1080] frame=[104,84][2205,1080] last=[104,84][2205,1080] insetsChanged=false
+    isOnScreen=true`
+	b := parseKeyboardFrame(out)
+	if b == nil {
+		t.Fatalf("expected the whole window as keyboard bounds, got nil")
+	}
+	if b.X != 104 || b.Y != 84 || b.Width != 2101 || b.Height != 996 {
+		t.Errorf("unexpected bounds for full-screen keyboard: %+v", b)
+	}
+}
+
+func TestParseKeyboardFrame_FramesLineWithInsets(t *testing.T) {
+	// Android 13+ keyboard without a touchable region: the Frames: line gives the
+	// window, the content inset gives where the keys start.
+	out := `    mGivenContentInsets=[0,1227][0,0]
+    Frames: parent=[0,105][1080,2340] display=[0,105][1080,2340] frame=[0,105][1080,2340]
+    isOnScreen=true`
+	b := parseKeyboardFrame(out)
+	if b == nil || b.X != 0 || b.Y != 1332 || b.Width != 1080 || b.Height != 1008 {
+		t.Errorf("unexpected bounds from Frames line + insets: %+v", b)
+	}
+	// Without insets a full-height frame is not taken for a keyboard.
+	if b := parseKeyboardFrame(`    Frames: parent=[0,105][1080,2340] frame=[0,105][1080,2340]
+    isOnScreen=true`); b != nil {
+		t.Errorf("expected nil for a bare full-height Frames line, got %+v", b)
+	}
+}
+
 func TestBoundsFromMatches(t *testing.T) {
 	// Positive
 	b := boundsFromMatches([]string{"", "10", "20", "110", "220"})

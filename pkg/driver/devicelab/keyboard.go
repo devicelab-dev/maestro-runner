@@ -16,6 +16,10 @@ var (
 	// Android <=12: "mFrame=[left,top][right,bottom]" (not present on Android 13+)
 	mFrameRegex = regexp.MustCompile(`mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]`)
 
+	// Android 13+: the window frame is printed on the "Frames:" line as
+	// "Frames: parent=[..] display=[..] frame=[left,top][right,bottom] ...".
+	framesLineRegex = regexp.MustCompile(`Frames:[^\n]*?\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]`)
+
 	// "touchable region=SkRegion((left,top,right,bottom))" — present on all versions
 	// when the keyboard sets mTouchableInsets (stock keyboards do; some vendor keyboards don't).
 	touchableRegionRegex = regexp.MustCompile(`touchable region=SkRegion\(\((\d+),(\d+),(\d+),(\d+)\)\)`)
@@ -47,8 +51,11 @@ func parseKeyboardFrame(dumpsysOutput string) *core.Bounds {
 		return boundsFromMatches(matches)
 	}
 
-	// Strategy 2+3: mFrame-based fallback (Android <=12 only; Android 13+ uses Frames: format).
+	// Strategy 2+3: window-frame fallback: mFrame on Android <=12, the Frames: line on 13+.
 	frameMatches := mFrameRegex.FindStringSubmatch(dumpsysOutput)
+	if frameMatches == nil {
+		frameMatches = framesLineRegex.FindStringSubmatch(dumpsysOutput)
+	}
 	if frameMatches == nil {
 		return nil
 	}
@@ -62,6 +69,15 @@ func parseKeyboardFrame(dumpsysOutput string) *core.Bounds {
 	// that use a full-screen InputMethod window but report content insets correctly.
 	if insetsMatches := contentInsetsRegex.FindStringSubmatch(dumpsysOutput); insetsMatches != nil {
 		topInset, _ := strconv.Atoi(insetsMatches[2])
+		if topInset > 0 && topInset >= bounds.Height {
+			// A full-screen (extract mode) keyboard: in landscape the IME
+			// takes over the whole window and reports its content inset as
+			// the window's full height, so no part of the app shows above
+			// it. The whole frame is keyboard. Seen on a Galaxy S26 Ultra
+			// (Android 16, Samsung Keyboard): Frames: frame=[104,84][2205,1080],
+			// mGivenContentInsets=[0,996][0,0], no touchable region.
+			return bounds
+		}
 		if topInset > 0 {
 			bounds.Y += topInset
 			bounds.Height -= topInset
