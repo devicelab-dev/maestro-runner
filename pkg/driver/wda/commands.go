@@ -581,6 +581,7 @@ func (d *Driver) inputText(step *flow.InputTextStep) *core.CommandResult {
 					func() error { return d.client.ElementClear(info.ID) },
 				)
 				note := core.ConfirmTypedText(field, text, before, step.Retypes(), logger.Warn)
+				note += d.removeExtraAt(info.ID, text, before, step.Retypes())
 				return successResult(fmt.Sprintf("Entered text: %s%s%s", text, unicodeWarning, note), info)
 			}
 		}
@@ -619,6 +620,7 @@ func (d *Driver) inputText(step *flow.InputTextStep) *core.CommandResult {
 	}
 
 	note := d.focusedReadBack(focusedID, text, before, step.Retypes())
+	note += d.removeExtraAt(focusedID, text, before, step.Retypes())
 	return successResult(fmt.Sprintf("Entered text: %s%s%s", text, unicodeWarning, note), nil)
 }
 
@@ -641,6 +643,7 @@ func (d *Driver) inputText(step *flow.InputTextStep) *core.CommandResult {
 //     typed with characters missing, wherever they went missing, is retyped.
 //     A max length that cuts the text short looks the same, and gets one
 //     retype that leaves the same value and a warning in the step's message.
+//     (An added "@" is corrected, but not here: see removeExtraAt.)
 func (d *Driver) focusedReadBack(focusedID, text, before string, retype bool) string {
 	if focusedID == "" || strings.ContainsAny(text, "\n\t") {
 		return ""
