@@ -759,3 +759,16 @@ func RestoreSimulatorPrefs(udid string) {
 	}
 	wg.Wait()
 }
+
+// keepViewport records the size the agent reports with each screen lookup.
+// Swipes, scrolls and percentage points are worked out from d.info, which was
+// read at session start: after the display turned it still held the other
+// orientation, so a scroll in landscape started below the screen and moved
+// nothing. The size is taken from lookups, not from setOrientation itself: a
+// flow may turn the device before the app is in front, and a portrait-locked
+// app keeps its size.
+func (d *Driver) keepViewport(w, h float64) {
+	if d.info != nil && w > 0 && h > 0 {
+		d.info.ScreenWidth, d.info.ScreenHeight = int(w), int(h)
+	}
+}

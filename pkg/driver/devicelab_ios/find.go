@@ -70,6 +70,7 @@ func (d *Driver) lookupOn(sel flow.Selector, alerts, aboveModal bool) (*screen, 
 		d.overModal = resp.Phases[aboveModalPhase] > 0
 	}
 	p := resp.payload()
+	d.keepViewport(p.ScreenW, p.ScreenH)
 	return &screen{nodes: p.Nodes, width: p.ScreenW, height: p.ScreenH, snapshotID: resp.SnapshotID, truncated: p.Truncated}, nil
 }
 

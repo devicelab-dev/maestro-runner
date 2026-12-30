@@ -176,6 +176,7 @@ type Driver struct {
 	cachedAPILevel   int
 	cachedActivities map[string]string // appID -> activity
 	cachedScreenW    int               // physical display width  (from `wm size`)
+	wantRotation     int               // rotation the last setOrientation asked for
 	cachedScreenH    int               // physical display height (from `wm size`)
 
 	// rotation is the display rotation (0-3) the last setOrientation left,
@@ -478,6 +479,12 @@ func (d *Driver) screenSize() (int, int, error) {
 func (d *Driver) physicalScreenSize() (int, int, bool) {
 	w, h, ok := d.naturalScreenSize()
 	if ok && d.rotated {
+		// setOrientation may run before the app is in front: a portrait-locked
+		// launcher stays upright and the display turns only when the app starts.
+		// Until the display reports the rotation asked for, read it again.
+		if d.rotation != d.wantRotation && d.device != nil {
+			d.noteRotation(core.DisplayRotation(d.device.Shell))
+		}
 		w, h = core.RotateSize(w, h, d.rotation)
 	}
 	return w, h, ok

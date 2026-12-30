@@ -3451,6 +3451,7 @@ func (d *Driver) setOrientation(step *flow.SetOrientationStep) *core.CommandResu
 	// portrait-locked app ignores user_rotation and always has — but it is
 	// worth saying.
 	want, _ := strconv.Atoi(rotation)
+	d.wantRotation = want
 	if err := core.WaitForDisplayRotation(d.device.Shell, want, rotationSettleTimeout, rotationPollInterval); err != nil {
 		d.noteRotation(core.DisplayRotation(d.device.Shell))
 		return successResult(fmt.Sprintf("Set orientation to %s (%v)", step.Orientation, err), nil)

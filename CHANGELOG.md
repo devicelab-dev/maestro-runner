@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **DeviceLab Android: a display that turns only after `setOrientation` is picked up.** With a portrait-only app in front (usually the launcher, when `setOrientation` comes before `launchApp`) the display stays upright until the app under test starts. The driver kept the upright size for the rest of the session and refused taps with `element rect not tappable`.
+- **DeviceLab iOS: swipes and scrolls use the screen size as it is now.** The size was read once at session start, so in landscape a scroll started below the screen and moved nothing.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
