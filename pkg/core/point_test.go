@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -333,6 +334,36 @@ func TestParsePercentageCoords(t *testing.T) {
 			}
 			if diff := y - tt.wantY; diff > epsilon || diff < -epsilon {
 				t.Errorf("ParsePercentageCoords(%q) y = %f, want %f", tt.coord, y, tt.wantY)
+			}
+		})
+	}
+}
+
+func TestParseSwipePoints(t *testing.T) {
+	for _, tc := range []struct {
+		name, start, end string
+		want             [4]float64
+		wantErr          string
+	}{
+		{"percentages", "50%, 75%", "50%, 25%", [4]float64{200, 600, 200, 200}, ""},
+		{"points", "200, 600", "200,200", [4]float64{200, 600, 200, 200}, ""},
+		{"small points are not percentages", "20, 60", "20, 20", [4]float64{20, 60, 20, 20}, ""},
+		{"a % in one makes both percentages", "50%, 75%", "50, 25", [4]float64{200, 600, 200, 200}, ""},
+		{"start off the screen", "401, 600", "200, 200", [4]float64{}, "invalid start coordinates"},
+		{"end off the screen", "200, 600", "200, 801", [4]float64{}, "invalid end coordinates"},
+		{"bad start", "invalid", "50%, 20%", [4]float64{}, "invalid start coordinates"},
+		{"bad end", "50%, 80%", "invalid", [4]float64{}, "invalid end coordinates"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fromX, fromY, toX, toY, err := ParseSwipePoints(tc.start, tc.end, 400, 800)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if got := [4]float64{fromX, fromY, toX, toY}; err != nil || got != tc.want {
+				t.Errorf("got %v, %v, want %v", got, err, tc.want)
 			}
 		})
 	}

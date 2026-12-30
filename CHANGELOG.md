@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+**`swipe`'s `start` and `end` without a `%` sign are points on the screen, as in Maestro.** `start: 200, 600` was read as 200% and 600% of the screen, so the swipe ran off it. With a `%` in either, both are percentages, as before. A point outside the screen now fails the step and says so, as `tapOn`'s `point` does. In the DeviceLab Android, UIAutomator2, Appium, WDA and legacy DeviceLab iOS drivers; the DeviceLab iOS driver already read points this way. **This changes existing flows:** a `start: 50, 80` meant as percentages needs its `%` signs.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
