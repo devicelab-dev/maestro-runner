@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **DeviceLab Android: a display that turns only after `setOrientation` is picked up.** With a portrait-only app in front (usually the launcher, when `setOrientation` comes before `launchApp`) the display stays upright until the app under test starts. The driver kept the upright size for the rest of the session and refused taps with `element rect not tappable`.
-- **DeviceLab iOS: swipes and scrolls use the screen size as it is now.** The size was read once at session start, so in landscape a scroll started below the screen and moved nothing.
+- **DeviceLab Android: a display that turns only after `setOrientation` is picked up.** With a portrait-only app in front (usually the launcher, when `setOrientation` comes before `launchApp`) the display stays upright until the app under test starts. The driver kept the upright size for the rest of the session and refused taps with `element rect not tappable` ([#331](https://github.com/devicelab-dev/maestro-runner/pull/331)).
+- **DeviceLab iOS: swipes and scrolls use the screen size as it is now.** The size was read once at session start, so in landscape a scroll started below the screen and moved nothing ([#331](https://github.com/devicelab-dev/maestro-runner/pull/331)).
 
 ## [1.1.32] - 2026-12-29
 
