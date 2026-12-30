@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+**WDA: `swipe`, `scroll` and `scrollUntilVisible` use Maestro's defaults.** A `swipe` without a `duration` rests 400 ms at its end before the finger lifts, where it rested 100 ms and flung the list further than in Maestro. `scroll` rests 333 ms (was 300), and a `scrollUntilVisible` without a `speed` scrolls at Maestro's speed 40, a 601 ms rest (was 300). A `swipe` from an element starts at the element's centre and ends at 10% or 90% of the screen, not of the element, so a swipe from a short row moves the list. **This changes existing flows:** the list coasts less after a swipe or scroll. `duration: 100` on a `swipe` and `speed: 70` on a `scroll` or `scrollUntilVisible` give the old rest. A swipe from an element also has a new path, longer than before on a small element; `distance: 0.8` gives the old one (`down` ran from 20% to 90% of the element). A swipe that sets `distance`, or a `point` on its element, starts and ends where it did.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
