@@ -14,11 +14,20 @@ import (
 
 // ---------- geometry ----------
 
-// screenSize is the viewport in points: from PlatformInfo, else the last
-// lookup.
+// screenSize is the viewport in points: from the given lookup, else the last
+// one, else PlatformInfo. The first gesture after setOrientation asks the
+// agent, as no lookup has seen the turned screen yet.
 func (d *Driver) screenSize(sc *screen) (int, int) {
 	if sc != nil && sc.width > 0 && sc.height > 0 {
 		return int(sc.width), int(sc.height)
+	}
+	if d.viewStale {
+		if resp, err := d.call("snapshot", &Args{}); err == nil {
+			d.keepViewport(resp.payload())
+		}
+	}
+	if d.viewW > 0 && d.viewH > 0 {
+		return d.viewW, d.viewH
 	}
 	if d.info != nil && d.info.ScreenWidth > 0 && d.info.ScreenHeight > 0 {
 		return d.info.ScreenWidth, d.info.ScreenHeight

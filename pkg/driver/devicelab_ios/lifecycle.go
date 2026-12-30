@@ -568,6 +568,7 @@ func (d *Driver) setOrientation(orientation string) *core.CommandResult {
 		return core.ErrorResult(err, fmt.Sprintf("setOrientation failed: %v", err))
 	}
 	d.settle(defaultSettleTimeout)
+	d.viewStale = true
 	return core.SuccessResult("orientation "+resp.payload().Orientation, nil)
 }
 
@@ -758,4 +759,17 @@ func RestoreSimulatorPrefs(udid string) {
 		}()
 	}
 	wg.Wait()
+}
+
+// keepViewport records the screen size the agent reports with a lookup.
+// Swipes, scrolls and percentage points are worked out from it: the size read
+// at session start is the other orientation's after the display turned, so a
+// scroll in landscape started below the screen and moved nothing. The size
+// comes from the agent rather than being swapped on setOrientation: a flow may
+// turn the device before the app is in front, and a portrait-locked app keeps
+// its size.
+func (d *Driver) keepViewport(p *Payload) {
+	if p.ScreenW > 0 && p.ScreenH > 0 {
+		d.viewW, d.viewH, d.viewStale = int(p.ScreenW), int(p.ScreenH), false
+	}
 }
