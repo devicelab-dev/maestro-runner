@@ -106,6 +106,11 @@ var GlobalFlags = []cli.Flag{
 		Usage: "Environment variable as NAME=value for every launch the runner makes (launchApp and the start of a session, not openLink); repeatable. A launchApp's own environment wins for the same name (iOS, --driver wda)",
 		Value: &envValues{},
 	},
+	&cli.GenericFlag{
+		Name:  "wda-setting",
+		Usage: "WebDriverAgent setting as name=value for every session, such as defaultActiveApplication=com.example.other; repeatable. It takes precedence over the value the driver sends (iOS, --driver wda)",
+		Value: &envValues{},
+	},
 	&cli.BoolFlag{
 		Name:    "reuse-wda",
 		Usage:   "Leave WebDriverAgent running when the run ends, and drive the one an earlier run left on the same device when it is the same build and ready, with a new session, instead of starting one (iOS, --driver wda)",

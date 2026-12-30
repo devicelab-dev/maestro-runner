@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+**WDA: `--wda-setting name=value` passes a WebDriverAgent setting to every session.** It is repeatable and takes precedence over the value the driver sends. With `--wda-setting defaultActiveApplication=<bundle id>`, for one, WebDriverAgent reads that app's screen while it is in front: a system sheet that runs in its own process, such as the StoreKit payment sheet on iOS 27, is otherwise in no page source while the app under test is in the foreground. `true`, `false` and numbers are sent as such. A setting WebDriverAgent refuses ends the session, and `launchApp` fails with its reason; WebDriverAgent ignores a name it does not know.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.

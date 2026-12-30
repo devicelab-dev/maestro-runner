@@ -626,18 +626,19 @@ type RunConfig struct {
 	NewCommandTimeout int
 
 	// Driver settings
-	WaitForIdleTimeout int               // Wait for device idle in ms (0 = disabled, default 200)
-	ConditionTimeout   int               // Default timeout (ms) for when:/while: condition checks (default 1000)
-	FindTimeout        int               // Default element find timeout (ms) for steps without one (0 = driver default)
-	DisableAnimations  bool              // Switch device animations off for the run (--disable-animations / workspace)
-	Insecure           bool              // Skip TLS verification for runScript http.* (--insecure)
-	StepDelay          int               // Pause between top-level steps in ms (0 = none)
-	TypingFrequency    int               // WDA typing frequency in keys/sec (0 = use WDA default of 60)
-	TeamID             string            // Apple Development Team ID for WDA code signing
-	WDABundleID        string            // Custom WDA bundle identifier
-	WDAURL             string            // URL of a WDA that is already running (--wda-url)
-	LaunchEnv          map[string]string // Environment for every launch the runner makes on WDA (--launch-env)
-	ReuseWDA           bool              // Keep WDA running between runs and reuse it (--reuse-wda)
+	WaitForIdleTimeout int                    // Wait for device idle in ms (0 = disabled, default 200)
+	ConditionTimeout   int                    // Default timeout (ms) for when:/while: condition checks (default 1000)
+	FindTimeout        int                    // Default element find timeout (ms) for steps without one (0 = driver default)
+	DisableAnimations  bool                   // Switch device animations off for the run (--disable-animations / workspace)
+	Insecure           bool                   // Skip TLS verification for runScript http.* (--insecure)
+	StepDelay          int                    // Pause between top-level steps in ms (0 = none)
+	TypingFrequency    int                    // WDA typing frequency in keys/sec (0 = use WDA default of 60)
+	TeamID             string                 // Apple Development Team ID for WDA code signing
+	WDABundleID        string                 // Custom WDA bundle identifier
+	WDAURL             string                 // URL of a WDA that is already running (--wda-url)
+	LaunchEnv          map[string]string      // Environment for every launch the runner makes on WDA (--launch-env)
+	WDASettings        map[string]interface{} // WDA settings for every session (--wda-setting)
+	ReuseWDA           bool                   // Keep WDA running between runs and reuse it (--reuse-wda)
 
 	// Emulator/Simulator management
 	StartEmulator     string // AVD name to start (e.g., Pixel_7_API_33)
@@ -874,6 +875,11 @@ func runTest(c *cli.Context) error {
 		return err
 	}
 
+	wdaSettings, err := parseWDASettings(takeValues(c, "wda-setting"))
+	if err != nil {
+		return err
+	}
+
 	// Build run configuration
 	cfg := &RunConfig{
 		FlowPaths:          c.Args().Slice(),
@@ -917,6 +923,7 @@ func runTest(c *cli.Context) error {
 		WDABundleID:        getString("wda-bundle-id"),
 		WDAURL:             getString("wda-url"),
 		LaunchEnv:          launchEnv,
+		WDASettings:        wdaSettings,
 		ReuseWDA:           getBool("reuse-wda"),
 		StartEmulator:      getString("start-emulator"),
 		StartSimulator:     getString("start-simulator"),
