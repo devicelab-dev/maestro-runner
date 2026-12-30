@@ -33,8 +33,11 @@ type agentAPI interface {
 type Driver struct {
 	agent agentAPI
 	info  *core.PlatformInfo
-	udid  string
-	appID string
+	// The screen size of the latest lookup; viewStale asks for a new one.
+	viewW, viewH int
+	viewStale    bool
+	udid         string
+	appID        string
 
 	ctx             context.Context
 	findTimeout     time.Duration
