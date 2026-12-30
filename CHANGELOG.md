@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚠️ Behaviour changes
+
+- DeviceLab Android and UIAutomator2: `eraseText` presses Delete, as Maestro does, and no longer clears the field.
+
+### Fixed
+
+**DeviceLab Android and UIAutomator2: `eraseText` presses Delete as many times as asked, as Maestro does.** It read the focused field's text and, when asked to erase at least that many characters (50 by default), cleared the field; asked for fewer, it cleared the field and typed back the start of the text. Neither looks at the cursor or the selection. A field that opens with part of its text selected lost the rest too: in a rename dialog that selects a file's name but not its extension, `eraseText` then `inputText: report` renamed `photo.jpg` to `report`, where Maestro gives `report.jpg`. **This changes existing flows:** `eraseText` now erases what is left of the cursor, one key press per character, so a flow that counted on it clearing the whole field with the cursor elsewhere needs the cursor at the end. It also takes longer: the default 50 presses took 0.9 s on a Galaxy phone, where clearing took under 0.1 s. DeviceLab on apksim also sends Delete key events now. Browser mode and the other drivers are unchanged.
+
 ## [1.1.32] - 2026-12-29
 
 Android flows can now run without an emulator, on apksim (experimental). A file reached by `runFlow` runs its own hooks and a file made only of `runFlow` steps is one flow, both as in Maestro. The HTML report follows the screen recording. On top of that, a long list of fixes across the Android, iOS and web drivers, many of them from contributors.
