@@ -1631,35 +1631,10 @@ func (d *Driver) eraseText(step *flow.EraseTextStep) *core.CommandResult {
 		}
 	}
 
-	// Try using Element interface (supports both web and native)
-	focused, err := d.findFocused()
-	if err == nil {
-		currentText, textErr := focused.Text()
-		if textErr == nil {
-			textLen := len([]rune(currentText))
-
-			if chars >= textLen || textLen == 0 {
-				if clearErr := focused.Clear(); clearErr == nil {
-					return successResult(fmt.Sprintf("Cleared %d characters", textLen), nil)
-				}
-			} else {
-				runes := []rune(currentText)
-				remaining := string(runes[:textLen-chars])
-
-				if clearErr := focused.Clear(); clearErr == nil {
-					if remaining != "" {
-						if sendErr := focused.Input(remaining); sendErr == nil {
-							return successResult(fmt.Sprintf("Erased %d characters", chars), nil)
-						}
-					} else {
-						return successResult(fmt.Sprintf("Erased %d characters", chars), nil)
-					}
-				}
-			}
-		}
-	}
-
-	// Fallback: delete key presses (native only)
+	// Delete key presses, as Maestro erases. Rewriting the field from its text
+	// (clearing it, then typing back what should remain) assumed the cursor at
+	// the end and nothing selected: a field opened with part of its text
+	// selected lost all of it, the unselected part included.
 	for i := 0; i < chars; i++ {
 		if err := d.client.PressKeyCode(uiautomator2.KeyCodeDelete); err != nil {
 			return errorResult(err, fmt.Sprintf("Failed to erase text: %v", err))

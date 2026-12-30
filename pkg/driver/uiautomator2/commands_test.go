@@ -1386,79 +1386,52 @@ func TestAssertNotVisibleDefaultTimeout(t *testing.T) {
 }
 
 // ============================================================================
-// EraseText Optimized Path Tests (HTTP Mock)
+// EraseText Tests (HTTP Mock)
 // ============================================================================
 
-func TestEraseTextOptimizedClearAll(t *testing.T) {
-	// Active element found with text - uses Clear() for full erase
-	server := setupMockServer(t, map[string]func(w http.ResponseWriter, r *http.Request){
-		"GET /element/active": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{
-				"value": map[string]string{"ELEMENT": "active-elem"},
-			})
-		},
-		"GET /element/active-elem/text": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{"value": "Hello World"})
-		},
-		"POST /element/active-elem/clear": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{"value": nil})
-		},
-	})
-	defer server.Close()
+// TestEraseTextPressesDeleteWhenFieldTextIsKnown: the field's text gives no
+// cursor or selection, so clearing or rewriting it from that text erased what
+// a delete key would have kept.
+func TestEraseTextPressesDeleteWhenFieldTextIsKnown(t *testing.T) {
+	for _, chars := range []int{5, 20} {
+		presses, rewrites := 0, 0
+		server := setupMockServer(t, map[string]func(w http.ResponseWriter, r *http.Request){
+			"GET /element/active": func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, map[string]interface{}{
+					"value": map[string]string{"ELEMENT": "active-elem"},
+				})
+			},
+			"GET /element/active-elem/text": func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, map[string]interface{}{"value": "Hello World"})
+			},
+			"POST /element/active-elem/clear": func(w http.ResponseWriter, r *http.Request) {
+				rewrites++
+				writeJSON(w, map[string]interface{}{"value": nil})
+			},
+			"POST /element/active-elem/value": func(w http.ResponseWriter, r *http.Request) {
+				rewrites++
+				writeJSON(w, map[string]interface{}{"value": nil})
+			},
+			"POST /appium/device/press_keycode": func(w http.ResponseWriter, r *http.Request) {
+				presses++
+				writeJSON(w, map[string]interface{}{"value": nil})
+			},
+		})
 
-	client := newMockHTTPClient(server.URL)
-	driver := New(client.Client, nil, nil)
+		client := newMockHTTPClient(server.URL)
+		driver := New(client.Client, nil, nil)
+		result := driver.Execute(&flow.EraseTextStep{Characters: chars})
+		server.Close()
 
-	// Erase more than text length (11 chars) - should just clear all
-	step := &flow.EraseTextStep{Characters: 20}
-	result := driver.Execute(step)
-
-	if !result.Success {
-		t.Errorf("expected success, got error: %v", result.Error)
-	}
-	if !strings.Contains(result.Message, "Cleared") {
-		t.Errorf("expected 'Cleared' in message, got: %s", result.Message)
-	}
-}
-
-func TestEraseTextOptimizedPartialErase(t *testing.T) {
-	// Active element with text - erase N chars from end using clear+sendKeys
-	var sendKeysText string
-	server := setupMockServer(t, map[string]func(w http.ResponseWriter, r *http.Request){
-		"GET /element/active": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{
-				"value": map[string]string{"ELEMENT": "active-elem"},
-			})
-		},
-		"GET /element/active-elem/text": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{"value": "Hello World"})
-		},
-		"POST /element/active-elem/clear": func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]interface{}{"value": nil})
-		},
-		"POST /element/active-elem/value": func(w http.ResponseWriter, r *http.Request) {
-			// Capture the text being sent
-			sendKeysText = "captured"
-			writeJSON(w, map[string]interface{}{"value": nil})
-		},
-	})
-	defer server.Close()
-
-	client := newMockHTTPClient(server.URL)
-	driver := New(client.Client, nil, nil)
-
-	// Erase last 5 chars from "Hello World" -> should clear and re-type "Hello "
-	step := &flow.EraseTextStep{Characters: 5}
-	result := driver.Execute(step)
-
-	if !result.Success {
-		t.Errorf("expected success, got error: %v", result.Error)
-	}
-	if !strings.Contains(result.Message, "Erased 5") {
-		t.Errorf("expected 'Erased 5' in message, got: %s", result.Message)
-	}
-	if sendKeysText != "captured" {
-		t.Error("expected SendKeys to be called for remaining text")
+		if !result.Success {
+			t.Errorf("eraseText %d: %v", chars, result.Error)
+		}
+		if presses != chars {
+			t.Errorf("eraseText %d: got %d delete presses", chars, presses)
+		}
+		if rewrites != 0 {
+			t.Errorf("eraseText %d rewrote the field %d times", chars, rewrites)
+		}
 	}
 }
 

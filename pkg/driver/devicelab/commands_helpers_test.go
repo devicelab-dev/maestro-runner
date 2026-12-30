@@ -3422,41 +3422,31 @@ func TestPasteText_NoFocusedElement(t *testing.T) {
 }
 
 // =============================================================================
-// eraseText — focused-element happy path (covers the Clear branch)
+// eraseText — a focused field whose text can be read still gets key presses
 // =============================================================================
 
-func TestEraseText_ClearsAllWhenCharsGE_TextLen(t *testing.T) {
-	clearCount := 0
-	client := &scriptedClient{trackingClient: newTrackingClient()}
-	client.activeElementReturn = makeFocusedElement("Hello", nil, &clearCount, nil)
-	driver := New(client, &core.PlatformInfo{}, &mockShell{})
+// TestEraseText_PressesDeleteWhenFieldTextIsKnown: the field's text gives no
+// cursor or selection, so clearing or rewriting it from that text erased what
+// a delete key would have kept (the unselected part of a field opened with
+// part of its text selected).
+func TestEraseText_PressesDeleteWhenFieldTextIsKnown(t *testing.T) {
+	for _, chars := range []int{2, 10} {
+		var typed string
+		clearCount := 0
+		client := &scriptedClient{trackingClient: newTrackingClient()}
+		client.activeElementReturn = makeFocusedElement("Hello", &typed, &clearCount, nil)
+		driver := New(client, &core.PlatformInfo{}, &mockShell{})
 
-	res := driver.eraseText(&flow.EraseTextStep{Characters: 10}) // > 5 → clears all
-	if !res.Success {
-		t.Fatalf("eraseText: %v", res.Error)
-	}
-	if clearCount != 1 {
-		t.Errorf("expected 1 Clear call, got %d", clearCount)
-	}
-}
-
-func TestEraseText_PartialErase(t *testing.T) {
-	var typed string
-	clearCount := 0
-	client := &scriptedClient{trackingClient: newTrackingClient()}
-	client.activeElementReturn = makeFocusedElement("Hello", &typed, &clearCount, nil)
-	driver := New(client, &core.PlatformInfo{}, &mockShell{})
-
-	// 2 chars off "Hello" → leaves "Hel"
-	res := driver.eraseText(&flow.EraseTextStep{Characters: 2})
-	if !res.Success {
-		t.Fatalf("eraseText partial: %v", res.Error)
-	}
-	if clearCount != 1 {
-		t.Errorf("expected Clear before re-input, got %d", clearCount)
-	}
-	if typed != "Hel" {
-		t.Errorf("expected re-input \"Hel\", got %q", typed)
+		res := driver.eraseText(&flow.EraseTextStep{Characters: chars})
+		if !res.Success {
+			t.Fatalf("eraseText %d: %v", chars, res.Error)
+		}
+		if len(client.pressKeyCodes) != chars {
+			t.Errorf("eraseText %d: got %d delete presses", chars, len(client.pressKeyCodes))
+		}
+		if clearCount != 0 || typed != "" {
+			t.Errorf("eraseText %d rewrote the field: %d clears, typed %q", chars, clearCount, typed)
+		}
 	}
 }
 
